@@ -6,7 +6,9 @@
 const {
   TYPE_META,
   getListings,
-  addCustomListing,
+  fetchListings,
+  listingRequest,
+  listingHref,
   getRequestedIds,
   getLikedIds,
   getLikesCount,
@@ -194,7 +196,9 @@ function renderPagination(totalPages) {
 
 function buildCardHTML(item) {
   const meta = TYPE_META[item.type] || TYPE_META.project;
-  const isRequested = state.requestedIds.has(item.id);
+  const application = item.remote
+    ? (item.my_membership_state === "active" ? "accepted" : item.my_membership_state || item.application_status)
+    : state.requestedIds.has(item.id) && "pending";
   const likesCount = getLikesCount(item, state.likedIds);
   const createdText = item.createdText || item.updatedText || "Recently";
 
@@ -206,8 +210,15 @@ function buildCardHTML(item) {
     .map(t => `<span class="hf-tag">${escapeHTML(t)}</span>`)
     .join("");
 
-  const requestedBadge = isRequested
-    ? `<span class="hf-requested-pill">✓ Requested</span>`
+  const applicationLabel = {
+    pending: "Application pending",
+    accepted: "Accepted",
+    rejected: "Declined",
+    removed: "Removed from project",
+    left: "Left project"
+  }[application];
+  const requestedBadge = applicationLabel
+    ? `<span class="hf-requested-pill">${applicationLabel}</span>`
     : "";
 
   const likesBadge = isTeamListing(item)
@@ -218,7 +229,7 @@ function buildCardHTML(item) {
           </span>`;
 
   return `
-    <a class="hf-card" href="project.html?id=${item.id}">
+    <a class="hf-card" href="${escapeHTML(listingHref(item))}">
       <div class="hf-card-header">
         <div class="hf-card-identity">
           <div class="hf-avatar-badge ${meta.avatarClass}">${meta.letter}</div>
@@ -448,7 +459,13 @@ function setupCreateModal() {
     );
 
   const openCreate = () => {
+    if (!window.UniForgeAuth.isLoggedIn()) {
+      window.location.href = "auth.html?next=explore.html";
+      return;
+    }
+
     createForm?.reset();
+    document.getElementById("create-error").textContent = "";
     updateProjectFields();
     createModal?.classList.remove("hidden");
   };
@@ -458,7 +475,7 @@ function setupCreateModal() {
   document.getElementById("create-close-btn")?.addEventListener("click", closeCreate);
   document.getElementById("create-cancel-btn")?.addEventListener("click", closeCreate);
 
-  createForm?.addEventListener("submit", e => {
+  createForm?.addEventListener("submit", async e => {
     e.preventDefault();
     const type = document.getElementById("new-type").value;
     const title = document.getElementById("new-title").value.trim();
@@ -475,32 +492,27 @@ function setupCreateModal() {
     const githubInput = document.getElementById("new-github");
     const github = githubInput.value.trim();
 
-    const newItem = {
-      id: Date.now(),
-      ownerId: window.UniForgeData.getCurrentUserId(),
-      github: type === "project" ? github : "",
-      type,
-      title,
-      desc,
-      overview: desc,
-      roles,
-      tech,
-      uni,
-      leader: "You (Verified Student)",
-      ...(type === "project"
-        ? { contributorsCount: 1 }
-        : { teamCurrent: 1, teamMax: type === "competition" ? 3 : 4 }),
-      createdText: "Just now",
-      createdDays: 0,
-      likes: 1
-    };
-
-    addCustomListing(newItem);
-    listings = getListings();
-    state.currentPage = 1;
-    closeCreate();
-    renderCatalog();
-    showToast(`Published "${title}" to UniForge Hub!`);
+    const submit = createForm.querySelector('[type="submit"]');
+    const feedback = document.getElementById("create-error");
+    if (submit.disabled) return;
+    submit.disabled = true;
+    feedback.textContent = "";
+    try {
+      await listingRequest("", {
+        method: "POST",
+        body: { type, title, desc, uni, roles, tech, github: type === "project" ? github : "" }
+      });
+      state.sortBy = "newest";
+      document.getElementById("sort-select").value = "newest";
+      resetAllFilters();
+      closeCreate();
+      await refreshCatalog();
+      showToast(`Published "${title}" to UniForge Hub!`);
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
   });
 
   createModal?.addEventListener("click", e => {
@@ -539,13 +551,23 @@ document.addEventListener("DOMContentLoaded", () => {
   setupMobileNav();
   setupFilterDrawer();
   setupFooterYear();
-  renderCatalog();
+  refreshCatalog();
 });
 
-window.addEventListener("pageshow", () => {
-  listings = getListings();
+async function refreshCatalog() {
+  const feedback = document.getElementById("catalog-error");
+  try {
+    listings = [...await fetchListings(), ...getListings()];
+    feedback.textContent = "";
+  } catch (error) {
+    feedback.textContent = "Could not load shared listings. " + error.message;
+  }
   state.requestedIds = getRequestedIds();
   state.likedIds = getLikedIds();
   renderCatalog();
-});
+}
 
+window.addEventListener("focus", refreshCatalog);
+window.addEventListener("pageshow", event => {
+  if (event.persisted) refreshCatalog();
+});

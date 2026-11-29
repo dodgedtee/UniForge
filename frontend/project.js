@@ -46,10 +46,12 @@ const DETAIL_COPY = {
   }
 };
 
-function renderProjectDetail() {
+async function renderProjectDetail() {
   const {
     TYPE_META,
     getListings,
+    fetchListing,
+    listingRequest,
     getRequestedIds,
     addRequestedId,
     getLikedIds,
@@ -62,11 +64,23 @@ function renderProjectDetail() {
 
   const params = new URLSearchParams(window.location.search);
   const idParam = Number(params.get("id"));
-  const listings = getListings();
-  const item = listings.find(entry => entry.id === idParam);
-
+  const auth = window.UniForgeAuth;
+  const remote = params.get("source") === "server";
+  const signInUrl = "auth.html?next=" + encodeURIComponent("project.html?id=" + idParam + "&source=server");
   const contentEl = document.getElementById("project-content");
   const notFoundEl = document.getElementById("project-not-found");
+  let item;
+
+  if (Number.isSafeInteger(idParam) && idParam > 0) {
+    try {
+      item = remote ? await fetchListing(idParam) : getListings().find(entry => entry.id === idParam);
+    } catch (error) {
+      if (error.status !== 404) {
+        document.getElementById("project-load-error").textContent = error.message;
+        return;
+      }
+    }
+  }
 
   if (!item) {
     contentEl?.classList.add("hidden");
@@ -94,7 +108,7 @@ function renderProjectDetail() {
     likesBtn.classList.remove("hidden");
     const syncLikesState = () => {
       const likedIds = getLikedIds();
-      const isLiked = likedIds.has(item.id);
+      const isLiked = remote ? item.liked_by_me : likedIds.has(item.id);
       const count = getLikesCount(item, likedIds);
       likesCountEl.textContent = count;
       likesBtn.classList.toggle("is-liked", isLiked);
@@ -103,9 +117,27 @@ function renderProjectDetail() {
       likesBtn.title = isLiked ? "Unlike" : "Like";
     };
     syncLikesState();
-    likesBtn.addEventListener("click", () => {
-      toggleLikedId(item.id);
-      syncLikesState();
+    likesBtn.addEventListener("click", async () => {
+      if (remote && !auth.isLoggedIn()) {
+        window.location.href = signInUrl;
+        return;
+      }
+
+      likesBtn.disabled = true;
+      try {
+        if (remote) {
+          const result = await listingRequest(`/${item.id}/like`, { method: "POST" });
+          item.liked_by_me = result.liked;
+          item.likes = result.likes;
+        } else {
+          toggleLikedId(item.id);
+        }
+        syncLikesState();
+      } catch (error) {
+        alert(error.message);
+      } finally {
+        likesBtn.disabled = false;
+      }
     });
   } else {
     likesBtn?.classList.add("hidden");
@@ -171,13 +203,85 @@ function renderProjectDetail() {
   document.getElementById("about-heading").textContent = copy.aboutHeading;
   document.getElementById("project-overview").textContent = item.overview || item.desc;
 
-  // Open roles section shown for hackathons & competitions only
+  if (remote) {
+    const members = document.getElementById("project-members");
+    const memberFeedback = document.getElementById("member-feedback");
+    const access = item.my_access_role;
+    const labels = { owner: "Owner", admin: "Admin", member: "Member" };
+
+    function addMemberAction(actions, member, label, options, confirmation, resource = "members") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-secondary";
+      button.textContent = label;
+      button.addEventListener("click", async () => {
+        if (confirmation && !confirm(confirmation)) return;
+        const controls = [...members.querySelectorAll("button")];
+        for (const control of controls) control.disabled = true;
+        memberFeedback.textContent = "";
+        try {
+          await listingRequest(`/${item.id}/${resource}/${member.user_id}`, options);
+          location.reload();
+        } catch (error) {
+          memberFeedback.textContent = error.message;
+          for (const control of controls) control.disabled = false;
+        }
+      });
+      actions.append(button);
+    }
+
+    for (const member of item.members) {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = [member.full_name, labels[member.access_role], member.role].filter(Boolean).join(" / ");
+      row.append(name);
+
+      const self = auth.getUser()?.id === member.user_id;
+      if (member.access_role !== "owner") {
+        const menu = document.createElement("details");
+        menu.className = "member-actions";
+        const summary = document.createElement("summary");
+        summary.textContent = "\u22ef";
+        summary.setAttribute("aria-label", `Actions for ${member.full_name}`);
+        const actions = document.createElement("div");
+        actions.className = "member-actions-list";
+        if (access === "owner") {
+          const nextRole = member.access_role === "admin" ? "member" : "admin";
+          addMemberAction(actions, member, nextRole === "admin" ? "Make Admin" : "Remove Admin Role", {
+            method: "PATCH", body: { access_role: nextRole }
+          });
+        }
+        if (self || access === "owner" || (access === "admin" && member.access_role === "member")) {
+          addMemberAction(
+            actions, member, self ? "Leave Project" : "Remove Member", { method: "DELETE" },
+            self ? "Leave this project?" : `Remove ${member.full_name} from this project?`
+          );
+        }
+        if (access === "owner") {
+          addMemberAction(
+            actions, member, "Block from Project", { method: "PUT" },
+            `Block ${member.full_name} from this project?`, "blocks"
+          );
+        }
+        if (actions.childElementCount) {
+          menu.append(summary, actions);
+          row.append(menu);
+        }
+      }
+      members.append(row);
+    }
+    document.getElementById("project-members-section").classList.remove("hidden");
+    if (access) setupProjectChat(item.id, listingRequest);
+    if (access === "owner") setupProjectBlocks(item.id, listingRequest);
+  }
+
+  // The application form uses the roles offered by the listing.
   const rolesSection = document.getElementById("project-roles-section");
   const rolesListEl = document.getElementById("project-roles");
   const roleGroup = document.getElementById("contribute-role-group");
   const roleSelect = document.getElementById("contribute-role");
 
-  if (isTeam) {
+  if (isTeam || (remote && item.roles.length > 0)) {
     const rolesList = item.roles && item.roles.length > 0 ? item.roles : ["Teammate"];
     rolesSection?.classList.remove("hidden");
     if (rolesListEl) {
@@ -198,8 +302,10 @@ function renderProjectDetail() {
     if (roleSelect) roleSelect.required = false;
   }
 
-  document.getElementById("contribute-heading").textContent = copy.contributeHeading;
-  document.getElementById("contribute-subtitle").textContent = copy.contributeSubtitle;
+  document.getElementById("contribute-heading").textContent = remote ? "Apply to Join" : copy.contributeHeading;
+  document.getElementById("contribute-subtitle").textContent = remote
+    ? "Send your application to the listing owner for review."
+    : copy.contributeSubtitle;
   document.getElementById("contribute-note-label").textContent = copy.noteLabel;
 
   const contributeForm = document.getElementById("contribute-form");
@@ -215,6 +321,39 @@ function renderProjectDetail() {
       item,
       requestedIds
     );
+    if (remote) {
+      const owner = item.my_access_role === "owner";
+      const full = item.teamMax != null && item.teamCurrent >= item.teamMax;
+      document.getElementById("team-full-label").classList.toggle("hidden", !full);
+      const membershipStatus = {
+        removed: "Removed from project",
+        left: "You left this project"
+      }[item.my_membership_state];
+      const applicant = auth.isLoggedIn();
+      const statusLabels = {
+        pending: "Application pending",
+        accepted: "Application accepted",
+        rejected: "Application declined"
+      };
+      const pending = item.application_status === "pending";
+      const applicationLabel = pending ? statusLabels.pending : membershipStatus || statusLabels[item.application_status];
+      const unavailable = owner || full || (applicant && !item.can_apply);
+      const canFill = applicant && !unavailable;
+      roleGroup?.classList.toggle("hidden", !canFill || !item.roles.length);
+      noteInput.parentElement.classList.toggle("hidden", !canFill);
+      roleSelect.disabled = !canFill || !item.roles.length;
+      noteInput.disabled = !canFill;
+      contributeBtn.disabled = unavailable;
+      const action = full
+        ? "Team Full"
+        : applicant ? (applicationLabel ? "Apply Again" : "Send Application") : "Sign In to Apply";
+      const savedLabel = pending || item.my_access_role ? applicationLabel : "";
+      contributeBtn.textContent = owner ? "Your Listing" : savedLabel || action;
+      statusText.textContent = owner
+        ? "Review applications in My Profile."
+        : applicationLabel || (full ? "Applications reopen when a place becomes available." : "The listing owner will review your application.");
+      return;
+    }
     if (isRequested) {
       contributeBtn.innerHTML = `<span>${copy.sentBtn}</span>`;
       contributeBtn.classList.remove("btn-primary");
@@ -242,11 +381,91 @@ function renderProjectDetail() {
 
   syncActionState();
 
-  contributeForm?.addEventListener("submit", e => {
+  if (remote) {
+    window.addEventListener("focus", async () => {
+      try {
+        const fresh = await fetchListing(item.id);
+        if (fresh.my_access_role !== item.my_access_role ||
+            fresh.teamCurrent !== item.teamCurrent ||
+            fresh.application_status !== item.application_status ||
+            fresh.my_membership_state !== item.my_membership_state) {
+          location.reload();
+        }
+      } catch (error) {
+        if (error.status === 404) location.reload();
+      }
+    });
+  }
+
+  contributeForm?.addEventListener("submit", async e => {
     e.preventDefault();
-    if (getRequestedIds().has(item.id)) return;
-    addRequestedId(item.id);
-    syncActionState();
+    if (!remote) {
+      if (getRequestedIds().has(item.id)) return;
+      addRequestedId(item.id);
+      syncActionState();
+      return;
+    }
+    if (!auth.isLoggedIn()) {
+      window.location.href = signInUrl;
+      return;
+    }
+    if (contributeBtn.disabled || !item.can_apply) return;
+
+    contributeBtn.disabled = true;
+    try {
+      const result = await listingRequest(`/${item.id}/contribute`, {
+        method: "POST",
+        body: { role: roleSelect.disabled ? "" : roleSelect.value, note: noteInput.value }
+      });
+      item.application_status = result.status;
+      item.can_apply = false;
+      syncActionState();
+    } catch (error) {
+      statusText.textContent = error.message;
+      contributeBtn.disabled = false;
+    }
+  });
+}
+
+function setupProjectBlocks(listingId, listingRequest) {
+  const section = document.getElementById("project-blocks");
+  const rows = document.getElementById("project-blocked-students");
+  const feedback = document.getElementById("project-block-feedback");
+  const blocksPath = `/${listingId}/blocks`;
+  section.classList.remove("hidden");
+
+  section.addEventListener("toggle", async () => {
+    if (!section.open) return;
+    feedback.textContent = "Loading blocked students...";
+    try {
+      const students = await listingRequest(blocksPath);
+      rows.replaceChildren(...students.map(student => {
+        const row = document.createElement("li");
+        const name = document.createElement("span");
+        name.textContent = student.full_name;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-secondary";
+        button.textContent = "Unblock";
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          feedback.textContent = "";
+          try {
+            await listingRequest(`${blocksPath}/${student.user_id}`, { method: "DELETE" });
+            row.remove();
+            if (!rows.childElementCount) feedback.textContent = "No blocked students.";
+          } catch (error) {
+            feedback.textContent = error.message;
+            button.disabled = false;
+          }
+        });
+        row.append(name, button);
+        return row;
+      }));
+      feedback.textContent = students.length ? "" : "No blocked students.";
+    } catch (error) {
+      feedback.textContent = error.message;
+    }
   });
 }
 
@@ -254,4 +473,10 @@ document.addEventListener("DOMContentLoaded", () => {
   window.UniForgeData.setupMobileNav();
   window.UniForgeData.setupFooterYear();
   renderProjectDetail();
+});
+
+window.addEventListener("pageshow", event => {
+  if (event.persisted && new URLSearchParams(location.search).get("source") === "server") {
+    location.reload();
+  }
 });

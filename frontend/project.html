@@ -37,7 +37,7 @@
           <span>All Listings</span>
         </a>
 
-        <a href="profile/profile.html" class="user-profile" id="user-profile" title="Profile" aria-label="User Profile">
+        <a href="profile/profile.html" class="user-profile hidden" id="user-profile" title="Profile" aria-label="User Profile">
           <img src="avatar.png" alt="Profile Picture" class="profile-pic" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'%2394a3b8\'><path d=\'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z\'/></svg>';">
         </a>
 
@@ -121,7 +121,7 @@
                 <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
               </svg>
-              <span><span id="project-participants-label">Contributing now:</span> <strong id="project-participants">-</strong></span>
+              <span><span id="project-participants-label">Contributing now:</span> <strong id="project-participants">-</strong><span id="team-full-label" class="hidden"> &middot; Team full</span></span>
             </div>
             <div class="meta-chip">
               <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -137,6 +137,30 @@
         <section class="project-info-card">
           <h2 class="info-section-title" id="about-heading">About This Project</h2>
           <p class="info-paragraph" id="project-overview"></p>
+        </section>
+
+        <section class="project-info-card hidden" id="project-members-section">
+          <h2>Members</h2>
+          <p id="member-feedback" role="status"></p>
+          <ul id="project-members"></ul>
+        </section>
+
+        <details class="project-info-card hidden" id="project-blocks">
+          <summary>Blocked Students</summary>
+          <p id="project-block-feedback" role="status"></p>
+          <ul id="project-blocked-students"></ul>
+        </details>
+
+        <section class="project-info-card hidden" id="project-chat" aria-labelledby="project-chat-title">
+          <h2 id="project-chat-title">Project Chat</h2>
+          <button id="chat-older" type="button" class="btn btn-secondary hidden">Load Older Messages</button>
+          <ol id="chat-messages" aria-label="Project chat messages" tabindex="0"></ol>
+          <p id="chat-feedback" role="status"></p>
+          <form id="chat-form" class="form-group">
+            <label for="chat-body">Message</label>
+            <textarea id="chat-body" class="form-input" rows="2" maxlength="2000" required></textarea>
+            <button class="btn btn-primary" type="submit">Send</button>
+          </form>
         </section>
 
         <section class="project-info-card hidden" id="project-roles-section">
@@ -163,7 +187,7 @@
               </div>
               <div class="form-group">
                 <label for="contribute-note" id="contribute-note-label">Short Note / GitHub or Portfolio Link (Optional)</label>
-                <textarea id="contribute-note" rows="3" class="form-input" placeholder="Share how you'd like to help or link your GitHub profile..."></textarea>
+                <textarea id="contribute-note" rows="3" maxlength="1000" class="form-input" placeholder="Share how you'd like to help or link your GitHub profile..."></textarea>
               </div>
             </div>
 
@@ -183,6 +207,7 @@
       </article>
 
       <!-- Not Found State -->
+      <p id="project-load-error" role="alert"></p>
       <div class="empty-state hidden" id="project-not-found">
         <div class="empty-icon">
           <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -224,12 +249,10 @@
     </div>
   </footer>
 
-  <!-- Toast Notification Container -->
-  <div class="toast-container" id="toast-container"></div>
-
   <!-- JavaScript -->
   <script src="auth-client.js"></script>
   <script src="data.js"></script>
+  <script src="project-chat.js"></script>
   <script src="project.js"></script>
 
   <script src="avatar-sync.js"></script>

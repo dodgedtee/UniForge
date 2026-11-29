@@ -375,11 +375,19 @@ function writeStorageJSON(key, value) {
 
 function getCurrentUserId() {
   try {
-    let userId = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+    const auth = window.UniForgeAuth;
+    if (auth?.isLoggedIn()) return `user-${auth.getUser().id}`;
+
+    let key = STORAGE_KEYS.CURRENT_USER;
+    let userId = localStorage.getItem(key);
+    if (userId?.startsWith("user-")) {
+      key += "_anonymous";
+      userId = localStorage.getItem(key);
+    }
 
     if (!userId) {
       userId = crypto.randomUUID();
-      localStorage.setItem(STORAGE_KEYS.CURRENT_USER, userId);
+      localStorage.setItem(key, userId);
     }
 
     return userId;
@@ -503,7 +511,7 @@ function deleteListing(id) {
 
 
 function readStoredIdSet(storageKey) {
-  return new Set(readStorageJSON(storageKey, []));
+  return new Set(readStorageJSON(window.UniForgeAuth?.accountStorageKey(storageKey) ?? storageKey, []));
 }
 
 function toggleStoredId(storageKey, id) {
@@ -515,7 +523,7 @@ function toggleStoredId(storageKey, id) {
     set.add(id);
     added = true;
   }
-  writeStorageJSON(storageKey, Array.from(set));
+  writeStorageJSON(window.UniForgeAuth?.accountStorageKey(storageKey) ?? storageKey, Array.from(set));
   return added;
 }
 
@@ -527,7 +535,8 @@ function addRequestedId(id) {
   const set = readStoredIdSet(STORAGE_KEYS.REQUESTED_IDS);
   if (set.has(id)) return false;
   set.add(id);
-  writeStorageJSON(STORAGE_KEYS.REQUESTED_IDS, Array.from(set));
+  const key = STORAGE_KEYS.REQUESTED_IDS;
+  writeStorageJSON(window.UniForgeAuth?.accountStorageKey(key) ?? key, Array.from(set));
   return true;
 }
 
@@ -541,7 +550,7 @@ function toggleLikedId(id) {
 
 function getLikesCount(item, likedIds = getLikedIds()) {
   const base = Number.isFinite(item?.likes) ? item.likes : 0;
-  return base + (likedIds.has(item?.id) ? 1 : 0);
+  return base + (!item?.remote && likedIds.has(item?.id) ? 1 : 0);
 }
 
 function escapeHTML(str) {
@@ -605,7 +614,7 @@ function isTeamListing(item) {
 }
 
 function formatParticipantsLabel(item, requestedIds = getRequestedIds(), isCard = false) {
-  const joined = requestedIds.has(item?.id) ? 1 : 0;
+  const joined = !item?.remote && requestedIds.has(item?.id) ? 1 : 0;
   if (isTeamListing(item)) {
     const fallback = Number.isFinite(item?.contributorsCount) ? item.contributorsCount : 1;
     const current = (Number.isFinite(item?.teamCurrent) ? item.teamCurrent : fallback) + joined;
@@ -622,8 +631,44 @@ function formatParticipantsLabel(item, requestedIds = getRequestedIds(), isCard 
 }
 
 
+function listingFromApi(listing) {
+  const timestamp = new Date(/(?:Z|[+-]\d{2}:\d{2})$/.test(listing.created_at)
+    ? listing.created_at
+    : listing.created_at + "Z");
+  return {
+    ...listing,
+    remote: true,
+    contributorsCount: listing.contributors_count,
+    teamCurrent: listing.team_current,
+    teamMax: listing.team_max,
+    createdText: timestamp.toLocaleDateString(),
+    createdDays: Math.max(0, (Date.now() - timestamp.getTime()) / 86400000)
+  };
+}
+
+async function fetchListings(scope = "") {
+  const items = await listingRequest(scope);
+  return items.map(listingFromApi);
+}
+
+async function fetchListing(id) {
+  return listingFromApi(await listingRequest("/" + id));
+}
+
+function listingRequest(path, options) {
+  return window.UniForgeAuth.apiRequest("/api/listings" + path, options);
+}
+
+function listingHref(item) {
+  return "project.html?id=" + encodeURIComponent(item.id) + (item.remote ? "&source=server" : "");
+}
+
 window.UniForgeData = {
   TYPE_META,
+  fetchListings,
+  fetchListing,
+  listingRequest,
+  listingHref,
   getListings,
   addCustomListing,
   updateListing,

@@ -1,6 +1,8 @@
 """Pydantic v2 request and response schemas for UniForge."""
 
 import json
+import re
+import unicodedata
 from datetime import datetime
 from typing import Literal
 
@@ -12,12 +14,19 @@ from backend.config import (
     ALLOWED_TECH_STACK,
     ALLOWED_UNIVERSITIES,
 )
+from backend.name_moderation import BLOCKED_NAME_WORDS
 
-UniversityLiteral = Literal["SDU", "KBTU", "Nazarbayev University", "AITU"]
-RoleLiteral = Literal[
-    "Frontend", "Backend", "AI / ML", "UI/UX", "Mobile", "Security", "QA", "Algorithms"
-]
-ListingTypeLiteral = Literal["project", "hackathon", "competition"]
+
+def _validate_full_name(value: str) -> str:
+    name = value.strip()
+    if len(name) < 2:
+        raise ValueError("Full name must be at least 2 characters.")
+
+    normalized = unicodedata.normalize("NFKC", name).casefold()
+    words = re.findall(r"[^\W\d_]+", normalized)
+    if BLOCKED_NAME_WORDS.intersection(words):
+        raise ValueError("Full name contains an inappropriate word. Please check your name.")
+    return name
 
 
 def _validate_subset(values: list[str], allowed: tuple[str, ...], field_name: str) -> list[str]:
@@ -51,13 +60,17 @@ class RegisterRequest(BaseModel):
     role: str = Field(..., min_length=2, max_length=60)
     skills: list[str] = Field(default_factory=list)
 
+    @field_validator("password")
+    @classmethod
+    def validate_password_bytes(cls, v: str) -> str:
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 bytes when UTF-8 encoded.")
+        return v
+
     @field_validator("full_name")
     @classmethod
-    def strip_name(cls, v: str) -> str:
-        cleaned = v.strip()
-        if len(cleaned) < 2:
-            raise ValueError("Full name must be at least 2 characters.")
-        return cleaned
+    def validate_full_name(cls, v: str) -> str:
+        return _validate_full_name(v)
 
     @field_validator("email")
     @classmethod
@@ -106,11 +119,8 @@ class ProfileUpdateRequest(BaseModel):
 
     @field_validator("full_name")
     @classmethod
-    def strip_name(cls, v: str) -> str:
-        cleaned = v.strip()
-        if len(cleaned) < 2:
-            raise ValueError("Full name must be at least 2 characters.")
-        return cleaned
+    def validate_full_name(cls, v: str) -> str:
+        return _validate_full_name(v)
 
     @field_validator("university")
     @classmethod
@@ -272,6 +282,17 @@ class ListingUpdate(BaseModel):
         return _validate_https_host(v, ("github.com", "www.github.com"), "GitHub")
 
 
+class ListingMember(BaseModel):
+    user_id: int
+    full_name: str
+    role: str
+    access_role: Literal["owner", "admin", "member"]
+
+
+class MembershipRoleUpdate(BaseModel):
+    access_role: Literal["admin", "member"]
+
+
 class ListingResponse(BaseModel):
     id: int
     owner_id: int
@@ -290,6 +311,13 @@ class ListingResponse(BaseModel):
     likes: int
     liked_by_me: bool = False
     requested_by_me: bool = False
+    application_status: str | None = None
+    my_access_role: Literal["owner", "admin", "member"] | None = None
+    my_team_role: str | None = None
+    my_membership_state: Literal["active", "removed", "left"] | None = None
+    can_apply: bool = False
+    pending_application_count: int | None = None
+    members: list[ListingMember] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -308,7 +336,48 @@ class ContributionResponse(BaseModel):
     created_at: datetime
 
 
+class ApplicationReview(BaseModel):
+    status: Literal["accepted", "rejected"]
+    expected_created_at: datetime | None = None
+
+
+class MyApplication(ContributionResponse):
+    listing_title: str
+    archived: bool = False
+    membership_state: Literal["active", "removed", "left"] | None = None
+
+
+class OwnerApplication(ContributionResponse):
+    full_name: str
+    university: str
+
+
 class LikeToggleResponse(BaseModel):
     listing_id: int
     liked: bool
     likes: int
+
+
+class BlockedStudent(BaseModel):
+    user_id: int
+    full_name: str
+
+
+class MessageCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def validate_body(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Enter a message.")
+        return value
+
+
+class MessageResponse(BaseModel):
+    id: int
+    user_id: int
+    full_name: str
+    body: str
+    created_at: datetime

@@ -1,5 +1,5 @@
 
-document.addEventListener("DOMContentLoaded", () => {
+function setupProfile(auth, user) {
     const editBtn = document.getElementById("edit-profile-btn");
     const modal = document.getElementById("edit-modal");
     const closeBtn = document.getElementById("close-edit-modal");
@@ -29,23 +29,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const socialEmpty = document.getElementById("social-empty");
 
 
-    const storageKey = "uniforge-demo-profile";
+    let currentProfile = { ...user, name: user.full_name };
     let previousFocus = null;
-
-    // Default information shown before the first save
-    
-    const defaultProfile = {
-        name: nameEl.textContent.trim(),
-        university: universityEl.textContent.trim(),
-        role: roleEl.textContent.trim(),
-        about: aboutEl.textContent.trim(),
-        skills: Array.from(skillsEl.querySelectorAll(".skill-tag"))
-            .map(skill => skill.textContent.trim()),
-        github: "",
-        linkedin: "",
-        telegram: ""
-    };
-
 
     function validSocialUrl(value, platform) {
         if (!value) return "";
@@ -118,40 +103,6 @@ document.addEventListener("DOMContentLoaded", () => {
         renderSocialLinks(profile);
     }
 
-    function loadProfile() {
-        try {
-            const saved = localStorage.getItem(storageKey);
-
-            if (!saved) return defaultProfile;
-
-            const parsed = JSON.parse(saved);
-
-            if (
-                typeof parsed.name !== "string" ||
-                typeof parsed.university !== "string" ||
-                typeof parsed.role !== "string" ||
-                typeof parsed.about !== "string" ||
-                !Array.isArray(parsed.skills) ||
-                !parsed.skills.every(s => typeof s === "string")
-            ) {
-                return defaultProfile;
-            }
-
-            
-            return {
-                ...defaultProfile,
-                ...parsed,
-                github: parsed.github || "",
-                linkedin: parsed.linkedin || "",
-                telegram: parsed.telegram || ""
-            };
-
-        } catch (error) {
-            console.warn("Profile could not be loaded:", error);
-            return defaultProfile;
-        }
-    }
-
     function setCheckedChips(container, values) {
         const selected = new Set(values || []);
         container.querySelectorAll('input[type="checkbox"]').forEach(input => {
@@ -192,11 +143,9 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
 
-        const savedProfile = loadProfile();
-
-        githubInput.value = savedProfile.github || "";
-        linkedinInput.value = savedProfile.linkedin || "";
-        telegramInput.value = savedProfile.telegram || "";
+        githubInput.value = currentProfile.github || "";
+        linkedinInput.value = currentProfile.linkedin || "";
+        telegramInput.value = currentProfile.telegram || "";
 
 
         previousFocus = document.activeElement;
@@ -209,8 +158,7 @@ document.addEventListener("DOMContentLoaded", () => {
         previousFocus?.focus();
     }
 
-    // Load saved data when opening the page
-    renderProfile(loadProfile());
+    renderProfile(currentProfile);
 
     editBtn.addEventListener("click", openModal);
     closeBtn.addEventListener("click", closeModal);
@@ -249,7 +197,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
         event.preventDefault();
 
                 
@@ -284,33 +232,29 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
 
+        const submit = form.querySelector('[type="submit"]');
+        if (submit.disabled) return;
+
         try {
-            localStorage.setItem(storageKey, JSON.stringify(profile));
+            submit.disabled = true;
+            const { name, ...details } = profile;
+            const saved = await auth.updateProfile({ ...details, full_name: name });
+            currentProfile = { ...saved, name: saved.full_name };
+            renderProfile(currentProfile);
         } catch (error) {
-            console.warn("Profile could not be saved:", error);
-            alert("Could not save your profile in this browser.");
+            if (error.status === 401) {
+                window.location.replace("../auth.html?next=profile/profile.html");
+                return;
+            }
+            alert(error.message || "Could not save your profile.");
             return;
+        } finally {
+            submit.disabled = false;
         }
 
-        if (window.UniForgeAuth?.isLoggedIn()) {
-            window.UniForgeAuth
-                .updateProfile({
-                    full_name: profile.name,
-                    university: profile.university,
-                    role: profile.role,
-                    about: profile.about,
-                    skills: profile.skills,
-                    github: profile.github,
-                    linkedin: profile.linkedin,
-                    telegram: profile.telegram
-                })
-                .catch(err => console.warn("Backend profile sync skipped:", err));
-        }
-
-        renderProfile(profile);
         closeModal();
     });
-});
+}
 
 
 
@@ -319,7 +263,7 @@ document.addEventListener("DOMContentLoaded", () => {
    UniForge Profile Photo Crop Editor
    ================================================== */
 
-document.addEventListener("DOMContentLoaded", () => {
+function setupProfilePhoto() {
     const avatarBtn = document.getElementById("avatar-upload-btn");
     const avatarInput = document.getElementById("avatar-file-input");
     const avatarImage = document.getElementById("profile-avatar-image");
@@ -336,8 +280,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const canvas = document.getElementById("crop-canvas");
     const ctx = canvas.getContext("2d");
 
-    const avatarKey = "uniforge-demo-avatar";
-    const sourceKey = "uniforge-demo-avatar-source";
+    const accountKey = key => window.UniForgeAuth?.accountStorageKey(key) ?? key;
+    const avatarKey = accountKey("uniforge-demo-avatar");
+    const sourceKey = accountKey("uniforge-demo-avatar-source");
 
     const SIZE = 360;
     const RADIUS = 150;
@@ -718,7 +663,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         }
     });
-});
+}
 
 
 
@@ -728,10 +673,8 @@ document.addEventListener("DOMContentLoaded", () => {
    Shared Integration with Explore
    ========================================== */
 
-document.addEventListener("DOMContentLoaded", () => {
-    const addBtn = document.getElementById("add-project-btn");
+function setupProfileProjects() {
     const modal = document.getElementById("project-modal");
-    const modalTitle = document.getElementById("project-modal-title");
     const closeBtn = document.getElementById("close-project-modal");
     const cancelBtn = document.getElementById("cancel-project-btn");
     const form = document.getElementById("project-form");
@@ -747,123 +690,46 @@ document.addEventListener("DOMContentLoaded", () => {
     const emptyState = document.getElementById("projects-empty");
 
     const data = window.UniForgeData;
-    const LEGACY_KEY = "uniforge-demo-projects";
 
     let projects = [];
-    let editingProjectId = null;
+    let editingProject = null;
     let previousFocus = null;
 
     if (!data ||
         typeof data.getMyListings !== "function" ||
-        typeof data.addCustomListing !== "function" ||
         typeof data.updateListing !== "function" ||
         typeof data.deleteListing !== "function") {
         console.error("UniForge shared data is not available.");
         return;
     }
 
-    // Current profile information
-    function getProfileInfo() {
-        return {
-            name: document.getElementById("profile-name")
-                ?.textContent.trim() || "You",
-            university: document.getElementById("profile-university")
-                ?.textContent.trim() || "Not specified"
-        };
-    }
+    const loadError = document.getElementById("projects-load-error");
+    const joinedList = document.getElementById("joined-projects");
+    const joinedEmpty = document.getElementById("joined-projects-empty");
+    let sharedListings = [];
+    let joinedListings = [];
 
-    // Load projects from the shared Explore storage
-    function loadProjects() {
-        return data.getMyListings().filter(item =>
-            item.type === "project"
-        );
-    }
+    let projectsLoad = 0;
+    let projectsRendered = false;
+    const projectSnapshot = listings => JSON.stringify(listings, (key, value) => key === "createdDays" ? undefined : value);
 
-    // Migrate older Profile projects without deleting them
-    function migrateLegacyProjects() {
-        let oldProjects;
-
+    async function refreshProjects(force = true) {
+        const loadId = ++projectsLoad;
         try {
-            oldProjects = JSON.parse(
-                localStorage.getItem(LEGACY_KEY) || "[]"
-            );
+            const [owned, joined] = await Promise.all([
+                data.fetchListings("/mine"),
+                data.fetchListings("/joined")
+            ]);
+            if (loadId !== projectsLoad) return;
+            const changed = projectSnapshot([owned, joined]) !== projectSnapshot([sharedListings, joinedListings]);
+            [sharedListings, joinedListings] = [owned, joined];
+            loadError.textContent = "";
+            if (force || changed || !projectsRendered) renderProjects();
         } catch (error) {
-            console.warn("Cannot read older projects:", error);
-            return;
+            if (loadId !== projectsLoad) return;
+            loadError.textContent = "Could not load shared listings. " + error.message;
+            if (force || !projectsRendered) renderProjects();
         }
-
-        if (!Array.isArray(oldProjects)) return;
-
-        const ownerId = data.getCurrentUserId();
-        if (!ownerId) return;
-
-        const info = getProfileInfo();
-
-        oldProjects.forEach(old => {
-            if (
-                !old ||
-                typeof old.id !== "string" ||
-                typeof old.name !== "string" ||
-                typeof old.description !== "string"
-            ) return;
-
-            // Do not import the same old project twice
-            const alreadyExists = data.getListings().some(
-                item =>
-                    item.ownerId === ownerId &&
-                    item.legacyProfileId === old.id
-            );
-
-            if (alreadyExists) return;
-
-            // Shared listings use numeric IDs
-            const existingIds = new Set(
-                data.getListings().map(item => item.id)
-            );
-
-            let id = Date.now();
-
-            while (existingIds.has(id)) {
-                id++;
-            }
-
-            const newItem = {
-                id,
-                type: "project",
-                ownerId,
-                legacyProfileId: old.id,
-                title: old.name,
-                desc: old.description,
-                overview: old.description,
-                tech: Array.isArray(old.technologies)
-                    ? old.technologies.filter(
-                        t => typeof t === "string"
-                    )
-                    : [],
-                roles: [],
-                uni: info.university,
-                leader: info.name,
-                github: typeof old.github === "string"
-                    ? old.github : "",
-                contributorsCount: 1,
-                createdText: "Previously added",
-                createdDays: 0,
-                likes: 0
-            };
-
-            data.addCustomListing(newItem);
-
-            const imported = data.getListings().some(
-                item => item.id === id &&
-                        item.ownerId === ownerId
-            );
-
-            if (!imported) {
-                console.warn("Could not import:", old.name);
-            }
-        });
-
-        // Original localStorage data is kept as a backup
     }
 
     function validateGithubUrl(value) {
@@ -901,15 +767,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Render shared project cards
     function renderProjects() {
-        projects = loadProjects();
+        projectsRendered = true;
+        projects = [...sharedListings, ...data.getMyListings().filter(item => item.type === "project")];
         projectsList.replaceChildren();
+        joinedList.replaceChildren();
+        joinedEmpty.classList.toggle("hidden", joinedListings.length > 0);
 
         emptyState.classList.toggle(
             "hidden",
             projects.length > 0
         );
 
-        projects.forEach(project => {
+        [...projects, ...joinedListings].forEach(project => {
+            const access = project.my_access_role || "owner";
+            const owned = access === "owner";
             const card = createElement(
                 "article",
                 "project-item"
@@ -931,13 +802,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 project.title
             );
 
-            titleLink.href =
-                "../project.html?id=" +
-                encodeURIComponent(project.id);
+            titleLink.href = "../" + data.listingHref(project);
 
             title.appendChild(titleLink);
 
-            top.append(title);
+            const accessLabel = { owner: "Owner", admin: "Admin", member: "Member" }[access];
+            const label = [accessLabel, project.my_team_role].filter(Boolean).join(" / ");
+            top.append(title, createElement("span", "project-tech-tag", label));
 
             const description = createElement(
                 "p",
@@ -989,9 +860,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 "View"
             );
 
-            viewBtn.href =
-                "../project.html?id=" +
-                encodeURIComponent(project.id);
+            viewBtn.href = titleLink.href;
 
             const editBtn = createElement(
                 "button",
@@ -1001,7 +870,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             editBtn.type = "button";
             editBtn.addEventListener("click", () => {
-                openEditModal(project.id);
+                openEditModal(project);
             });
 
             const deleteBtn = createElement(
@@ -1012,14 +881,88 @@ document.addEventListener("DOMContentLoaded", () => {
 
             deleteBtn.type = "button";
             deleteBtn.addEventListener("click", () => {
-                deleteProject(project.id);
+                deleteProject(project);
             });
 
-            actions.append(viewBtn, editBtn, deleteBtn);
+            actions.append(viewBtn);
+            if (owned) actions.append(editBtn, deleteBtn);
             card.append(top, description, techList, actions);
 
-            projectsList.appendChild(card);
+            if (project.remote && (owned || access === "admin")) {
+                card.append(createApplications(project));
+            }
+            (owned ? projectsList : joinedList).appendChild(card);
         });
+    }
+
+    function createApplications(project) {
+        const details = createElement("details", "project-applications");
+        const summary = createElement("summary", "", `Applications (${project.pending_application_count ?? 0})`);
+        const list = createElement("div", "application-list");
+        const feedback = createElement("p", "");
+        feedback.setAttribute("role", "status");
+        details.append(summary, feedback, list);
+
+        function renderApplication(application) {
+            const entry = createElement("article", "application-entry");
+            const subtitle = [application.university, application.role].filter(Boolean).join(" / ");
+            entry.append(
+                createElement("strong", "", application.full_name),
+                createElement("p", "", subtitle),
+                createElement("p", "", application.note)
+            );
+
+            const actions = createElement("div", "project-item-actions");
+            const choices = [["accepted", "Accept"], ["rejected", "Decline"]];
+            if (project.my_access_role === "owner") choices.push(["block", "Block"]);
+            for (const [status, label] of choices) {
+                const button = createElement("button", "project-action-btn", label);
+                button.type = "button";
+                button.addEventListener("click", async () => {
+                    if (status === "block" && !confirm(`Block ${application.full_name} from this project?`)) return;
+                    feedback.textContent = "";
+                    for (const control of actions.children) control.disabled = true;
+                    try {
+                        if (status === "block") {
+                            await data.listingRequest(`/${project.id}/blocks/${application.user_id}`, { method: "PUT" });
+                        } else {
+                            await data.listingRequest(
+                                `/${project.id}/applications/${application.id}`,
+                                { method: "PATCH", body: { status, expected_created_at: application.created_at } }
+                            );
+                        }
+                        entry.remove();
+                        updatePendingCount();
+                    } catch (error) {
+                        feedback.textContent = error.message;
+                    } finally {
+                        for (const control of actions.children) control.disabled = false;
+                    }
+                });
+                actions.append(button);
+            }
+            entry.append(actions);
+            return entry;
+        }
+
+        function updatePendingCount() {
+            project.pending_application_count = list.childElementCount;
+            summary.textContent = `Applications (${project.pending_application_count})`;
+            feedback.textContent = project.pending_application_count ? "" : "No pending applications.";
+        }
+
+        details.addEventListener("toggle", async () => {
+            if (!details.open) return;
+            feedback.textContent = "Loading applications...";
+            try {
+                const applications = await data.listingRequest(`/${project.id}/applications?pending_only=true`);
+                list.replaceChildren(...applications.map(renderApplication));
+                updatePendingCount();
+            } catch (error) {
+                feedback.textContent = error.message;
+            }
+        });
+        return details;
     }
 
     function setCheckedChips(container, values) {
@@ -1035,27 +978,8 @@ document.addEventListener("DOMContentLoaded", () => {
         ).map(input => input.value);
     }
 
-    function openAddModal() {
-        editingProjectId = null;
-        form.reset();
-        setCheckedChips(rolesInput, []);
-        setCheckedChips(technologiesInput, []);
-
-        modalTitle.textContent = "Add New Project";
-        previousFocus = document.activeElement;
-
-        modal.classList.remove("hidden");
-        nameInput.focus();
-    }
-
-    function openEditModal(id) {
-        const project = projects.find(
-            item => item.id === id
-        );
-
-        if (!project) return;
-
-        editingProjectId = id;
+    function openEditModal(project) {
+        editingProject = project;
 
         nameInput.value = project.title;
         descriptionInput.value = project.desc || "";
@@ -1064,7 +988,6 @@ document.addEventListener("DOMContentLoaded", () => {
         setCheckedChips(technologiesInput, project.tech || []);
         githubInput.value = project.github || "";
 
-        modalTitle.textContent = "Edit Project";
         previousFocus = document.activeElement;
 
         modal.classList.remove("hidden");
@@ -1073,33 +996,28 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function closeModal() {
         modal.classList.add("hidden");
-        editingProjectId = null;
+        editingProject = null;
         previousFocus?.focus();
     }
 
-    function deleteProject(id) {
-        const project = projects.find(
-            item => item.id === id
-        );
+    async function deleteProject(project) {
+        if (!confirm(`Are you sure you want to delete "${project.title}"?`)) return;
 
-        if (!project) return;
-
-        if (!confirm(
-            `Are you sure you want to delete "${project.title}"?`
-        )) return;
-
-        const success = data.deleteListing(id);
-
-        if (!success) {
-            alert("Could not delete this project.");
-            return;
+        try {
+            if (project.remote) {
+                await data.listingRequest(`/${project.id}`, { method: "DELETE" });
+                projectsLoad++;
+                sharedListings = sharedListings.filter(item => item.id !== project.id);
+            } else if (!data.deleteListing(project.id)) {
+                throw new Error("Could not delete this project.");
+            }
+            renderProjects();
+        } catch (error) {
+            alert(error.message);
         }
-
-        renderProjects();
     }
 
-    // Add or update a project using shared storage
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
         event.preventDefault();
 
         const uni = universityInput.value;
@@ -1138,66 +1056,28 @@ document.addEventListener("DOMContentLoaded", () => {
             github
         };
 
-        if (editingProjectId !== null) {
-            const success = data.updateListing(
-                editingProjectId,
-                projectData
-            );
+        const project = editingProject;
+        const submit = form.querySelector('[type="submit"]');
+        if (!project || submit.disabled) return;
 
-            if (!success) {
-                alert("Could not update this project.");
-                return;
+        submit.disabled = true;
+        try {
+            if (project.remote) {
+                const saved = await data.listingRequest(`/${project.id}`, { method: "PUT", body: projectData });
+                projectsLoad++;
+                sharedListings = sharedListings.map(item => item.id === project.id ? { ...item, ...saved } : item);
+            } else if (!data.updateListing(project.id, projectData)) {
+                throw new Error("Could not update this project.");
             }
-        } else {
-            const ownerId = data.getCurrentUserId();
-
-            if (!ownerId) {
-                alert("Demo user ID is not available.");
-                return;
-            }
-
-            const info = getProfileInfo();
-
-            const existingIds = new Set(
-                data.getListings().map(item => item.id)
-            );
-
-            let id = Date.now();
-
-            while (existingIds.has(id)) id++;
-
-            const newItem = {
-                id,
-                type: "project",
-                ownerId,
-                ...projectData,
-                leader: info.name,
-                contributorsCount: 1,
-                createdText: "Just now",
-                createdDays: 0,
-                likes: 0
-            };
-
-            data.addCustomListing(newItem);
-
-            // Check that the listing was actually stored
-            const saved = data.getListings().some(
-                item =>
-                    item.id === id &&
-                    item.ownerId === ownerId
-            );
-
-            if (!saved) {
-                alert("Could not save the new project.");
-                return;
-            }
+            closeModal();
+            renderProjects();
+        } catch (error) {
+            alert(error.message);
+        } finally {
+            submit.disabled = false;
         }
-
-        renderProjects();
-        closeModal();
     });
 
-    addBtn.addEventListener("click", openAddModal);
     closeBtn.addEventListener("click", closeModal);
     cancelBtn.addEventListener("click", closeModal);
 
@@ -1235,12 +1115,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // Initial synchronization
-    migrateLegacyProjects();
-    renderProjects();
+    refreshProjects();
 
     // Refresh after returning to Profile
-    window.addEventListener("pageshow", renderProjects);
+    window.addEventListener("focus", () => refreshProjects(false));
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) refreshProjects();
+    });
 
     // Refresh when shared storage changes in another tab
     window.addEventListener("storage", event => {
@@ -1248,7 +1129,7 @@ document.addEventListener("DOMContentLoaded", () => {
             renderProjects();
         }
     });
-});
+}
 
 
 
@@ -1277,3 +1158,76 @@ document.getElementById("profile-back-link")
             console.warn("Unable to read previous page:", error);
         }
     });
+
+function setupMyApplications() {
+    const data = window.UniForgeData;
+    const list = document.getElementById("my-applications-list");
+    const feedback = document.getElementById("my-applications-feedback");
+    const statusLabels = { pending: "Pending", accepted: "Accepted", rejected: "Declined" };
+    const membershipLabels = { removed: "Removed from project", left: "Left project" };
+    let loading = false;
+
+    async function refresh() {
+        if (loading) return;
+        loading = true;
+        try {
+            const applications = await data.listingRequest("/applications/mine");
+            list.replaceChildren(...applications.map(application => {
+                const row = document.createElement("li");
+                const link = document.createElement("a");
+                link.href = "../" + data.listingHref({ id: application.listing_id, remote: true });
+                link.textContent = application.listing_title;
+                const status = document.createElement("span");
+                status.className = "project-tech-tag";
+                const outcome = membershipLabels[application.membership_state] || statusLabels[application.status];
+                status.textContent = application.archived ? outcome + " (previous)" : outcome;
+                const role = document.createElement("span");
+                role.textContent = application.role;
+                row.append(link, role, status);
+                return row;
+            }));
+            feedback.textContent = applications.length ? "" : "You have not sent any applications yet.";
+        } catch (error) {
+            feedback.textContent = "Could not load your applications. " + error.message;
+        } finally {
+            loading = false;
+        }
+    }
+
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) refresh();
+    });
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+    const auth = window.UniForgeAuth;
+    const signInUrl = "../auth.html?next=profile/profile.html";
+    if (!auth?.isLoggedIn()) {
+        window.location.replace(signInUrl);
+        return;
+    }
+
+    let user = auth.getUser();
+    try {
+        user = await auth.refreshMe();
+    } catch (error) {
+        if (error.status === 401) {
+            window.location.replace(signInUrl);
+            return;
+        }
+        console.warn("Could not refresh profile:", error);
+    }
+
+    if (!user || !auth.isLoggedIn()) {
+        window.location.replace(signInUrl);
+        return;
+    }
+
+    setupProfile(auth, user);
+    setupProfilePhoto();
+    setupProfileProjects();
+    setupMyApplications();
+    document.querySelector(".profile-page").classList.remove("hidden");
+});

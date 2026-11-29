@@ -12,7 +12,7 @@
 
     
     
-    <main class="profile-page">
+    <main class="profile-page hidden">
         <div class="container">
 
             <!-- Back Navigation -->
@@ -22,6 +22,8 @@
                 <span class="profile-back-icon" aria-hidden="true">←</span>
                 <span>Back to UniForge</span>
             </a>
+
+            <a href="../auth.html" class="profile-back-link" data-auth-link data-auth-logged-out="Sign In">Sign In</a>
 
             <div class="profile-header">
 
@@ -145,18 +147,14 @@
                     <div class="projects-header">
                         <div>
                             <h2>My Projects</h2>
+                            <p id="projects-load-error" role="status"></p>
                             <p class="projects-subtitle">
-                                Projects I've built or contributed to.
+                                Manage your listings and see the teams you have joined.
                             </p>
                         </div>
-
-                        <button type="button"
-                                class="btn btn-primary"
-                                id="add-project-btn">
-                            + Add Project
-                        </button>
                     </div>
 
+                    <h3>Owned Projects</h3>
                     <div class="projects-list" id="profile-projects">
                         <!-- Projects will be added here -->
                     </div>
@@ -176,11 +174,20 @@
                             </svg>
                         </div>
 
-                        <h3>No projects yet</h3>
+                        <h4>No owned projects yet</h4>
                         <p>
-                            Showcase your work by adding your first project.
+                            Publish your first project using New Listing in <a href="../explore.html">Explore</a>.
                         </p>
                     </div>
+                    <h3 class="joined-projects-title">Joined Projects</h3>
+                    <div class="projects-list" id="joined-projects"></div>
+                    <p id="joined-projects-empty" class="projects-subtitle">You have not joined any projects yet.</p>
+                </section>
+
+                <section class="profile-card projects-card">
+                    <h2>My Applications</h2>
+                    <p id="my-applications-feedback" class="projects-subtitle" role="status"></p>
+                    <ul id="my-applications-list" class="my-applications-list"></ul>
                 </section>
 
 
@@ -368,7 +375,7 @@
 
 
 
-    <!-- Add / Edit Project Modal -->
+    <!-- Edit Project Modal -->
     <div class="project-modal hidden" id="project-modal">
 
         <div class="project-modal-content"
@@ -377,7 +384,7 @@
             aria-labelledby="project-modal-title">
 
             <div class="project-modal-header">
-                <h2 id="project-modal-title">Add New Project</h2>
+                <h2 id="project-modal-title">Edit Project</h2>
 
                 <button type="button"
                         id="close-project-modal"

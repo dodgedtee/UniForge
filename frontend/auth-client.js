@@ -6,17 +6,13 @@
 (() => {
   const TOKEN_KEY = "uniforge_auth_token";
   const USER_KEY = "uniforge_auth_user";
-  const PROFILE_KEY = "uniforge-demo-profile";
-  const DEMO_USER_ID_KEY = "uniforge_demo_user_id";
-
   function resolveApiBase() {
     const override = window.UNIFORGE_API_BASE;
     if (override) return String(override).replace(/\/$/, "");
     const { protocol, hostname, port, origin } = window.location;
-    if ((protocol === "http:" || protocol === "https:") && port === "8000") {
-      return origin;
-    }
-    if ((protocol === "http:" || protocol === "https:") && hostname && !port) {
+    const localPreview = ["localhost", "127.0.0.1"].includes(hostname) &&
+      ["3000", "5500"].includes(port);
+    if ((protocol === "http:" || protocol === "https:") && !localPreview) {
       return origin;
     }
     return "http://127.0.0.1:8000";
@@ -41,26 +37,9 @@
     }
   }
 
-  function syncLegacyProfile(user) {
-    if (!user) return;
-    try {
-      localStorage.setItem(DEMO_USER_ID_KEY, `user-${user.id}`);
-      localStorage.setItem(
-        PROFILE_KEY,
-        JSON.stringify({
-          name: user.full_name || "Student",
-          university: user.university || "SDU",
-          role: user.role || "Frontend",
-          about: user.about || "",
-          skills: Array.isArray(user.skills) ? user.skills : [],
-          github: user.github || "",
-          linkedin: user.linkedin || "",
-          telegram: user.telegram || ""
-        })
-      );
-    } catch {
-      // Ignore storage quota issues
-    }
+  function accountStorageKey(key) {
+    const user = isLoggedIn() ? getUser() : null;
+    return user ? `${key}:user-${user.id}` : key;
   }
 
   function setSession(token, user) {
@@ -68,7 +47,6 @@
       if (token) localStorage.setItem(TOKEN_KEY, token);
       if (user) {
         localStorage.setItem(USER_KEY, JSON.stringify(user));
-        syncLegacyProfile(user);
       }
     } catch {
       // Ignore storage errors
@@ -220,26 +198,34 @@
     });
 
     const profileLink = document.getElementById("user-profile");
+    profileLink?.classList.toggle("hidden", !loggedIn);
     if (profileLink && loggedIn && user?.full_name) {
       profileLink.title = `${user.full_name} (${user.university})`;
     }
   }
 
   window.UniForgeAuth = {
-    API_BASE,
-    getToken,
     getUser,
+    accountStorageKey,
     isLoggedIn,
-    setSession,
-    clearSession,
     apiRequest,
     register,
     login,
     refreshMe,
     updateProfile,
-    logout,
-    syncNavbarAuth
+    logout
   };
 
   document.addEventListener("DOMContentLoaded", syncNavbarAuth);
+  const initialToken = getToken();
+  function refreshPageForAccountChange() {
+    if (getToken() !== initialToken) window.location.reload();
+  }
+
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) refreshPageForAccountChange();
+  });
+  window.addEventListener("storage", event => {
+    if (event.key === TOKEN_KEY || event.key === null) refreshPageForAccountChange();
+  });
 })();

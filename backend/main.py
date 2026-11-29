@@ -15,6 +15,8 @@ from backend.routers import auth, listings
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        listings.backfill_memberships(connection)
     yield
 
 

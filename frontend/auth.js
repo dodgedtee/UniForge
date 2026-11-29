@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const auth = window.UniForgeAuth;
   if (!auth) return;
 
+  const dialog = document.getElementById("join-modal");
   const tabLogin = document.getElementById("tab-login");
   const tabRegister = document.getElementById("tab-register");
   const loginPanel = document.getElementById("login-panel");
@@ -46,10 +47,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function getSafeNextUrl() {
     const params = new URLSearchParams(window.location.search);
     const next = params.get("next");
-    if (next && /^[a-zA-Z0-9._/-]+(\?[a-zA-Z0-9=&_%-]+)?$/.test(next) && !next.startsWith("//")) {
+    if (next && /^(?:explore\.html|profile\/profile\.html|project\.html\?id=\d+&source=server)$/.test(next)) {
       return next;
     }
-    return "explore.html";
+    return "profile/profile.html";
   }
 
   function renderSessionBanner(user) {
@@ -76,6 +77,48 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", () => setMode(btn.getAttribute("data-switch-tab")));
   });
 
+  if (dialog) {
+    let opener;
+    document.querySelectorAll("[data-join-link]").forEach(link => {
+      if (auth.isLoggedIn()) {
+        if (link.closest(".navbar")) {
+          link.classList.add("hidden");
+          return;
+        }
+
+        link.href = "profile/profile.html";
+        link.querySelector("[data-join-label]").textContent = "My Profile";
+        return;
+      }
+
+      link.addEventListener("click", event => {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+            event.metaKey || event.shiftKey || event.altKey) return;
+
+        event.preventDefault();
+        opener = link.closest("#mobile-menu")
+          ? document.getElementById("mobile-menu-toggle")
+          : link;
+        const mode = new URL(link.href).searchParams.get("mode") || "login";
+        setMode(mode);
+        dialog.showModal();
+        (mode === "register" ? tabRegister : tabLogin).focus();
+      });
+    });
+    dialog.addEventListener("close", () => {
+      loginPanel.reset();
+      registerPanel.reset();
+      dialog.querySelectorAll('input[autocomplete$="password"]').forEach(input => {
+        input.type = "password";
+      });
+      dialog.querySelectorAll("[data-toggle-password]").forEach(button => {
+        button.textContent = "Show";
+        button.setAttribute("aria-label", "Show password");
+      });
+      opener?.focus();
+    });
+  }
+
   // Password show/hide toggles
   document.querySelectorAll("[data-toggle-password]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -90,7 +133,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Validate existing JWT session if present
-  if (auth.isLoggedIn()) {
+  if (sessionBanner && auth.isLoggedIn()) {
     renderSessionBanner(auth.getUser());
     auth.refreshMe().then(renderSessionBanner).catch(() => {
       renderSessionBanner(null);
@@ -106,6 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Sign In submission
   loginPanel?.addEventListener("submit", async e => {
     e.preventDefault();
+    if (!loginPanel.reportValidity()) return;
     clearAlert();
 
     const email = document.getElementById("login-email").value.trim();
@@ -134,6 +178,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Create Account submission
   registerPanel?.addEventListener("submit", async e => {
     e.preventDefault();
+    if (!registerPanel.reportValidity()) return;
     clearAlert();
 
     const full_name = document.getElementById("reg-name").value.trim();
