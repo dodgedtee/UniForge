@@ -8,6 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+import backend.main as main_module
 from backend.database import Base, get_db
 from backend.main import app
 from backend.models import ContributionRequest, Listing, ListingMembership
@@ -15,7 +16,7 @@ from backend.routers.listings import backfill_memberships
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -24,6 +25,7 @@ def client():
     )
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
     Base.metadata.create_all(bind=engine)
+    monkeypatch.setattr(main_module, "engine", engine)
 
     def override_get_db():
         db = TestingSessionLocal()

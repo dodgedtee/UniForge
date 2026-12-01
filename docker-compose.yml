@@ -1,17 +1,36 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: uniforge-postgres
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-uniforge}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-uniforge}"
+      POSTGRES_DB: "${POSTGRES_DB:-uniforge}"
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-uniforge} -d ${POSTGRES_DB:-uniforge}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   uniforge:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: uniforge-app
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "${UNIFORGE_PORT:-8000}:8000"
     environment:
-      UNIFORGE_DATABASE_URL: "sqlite:////app/data/uniforge.db"
+      UNIFORGE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-uniforge}:${POSTGRES_PASSWORD:-uniforge}@postgres:5432/${POSTGRES_DB:-uniforge}"
       UNIFORGE_SECRET_KEY: "${UNIFORGE_SECRET_KEY:-uniforge-dev-secret-change-in-production-7c4d9f1a2b8e5a0c3f6e1d9b}"
       UNIFORGE_TOKEN_EXPIRE_MINUTES: "${UNIFORGE_TOKEN_EXPIRE_MINUTES:-10080}"
-    volumes:
-      - uniforge_data:/app/data
     healthcheck:
       test:
         [
@@ -26,5 +45,18 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  dbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: uniforge-dbeaver
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${DBEAVER_PORT:-8978}:8978"
+    volumes:
+      - dbeaver_data:/opt/cloudbeaver/workspace
+    restart: unless-stopped
+
 volumes:
-  uniforge_data:
+  postgres_data:
+  dbeaver_data:

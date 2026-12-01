@@ -9,7 +9,7 @@ FRONTEND_DIR = PROJECT_ROOT / "frontend"
 
 DATABASE_URL = os.getenv(
     "UNIFORGE_DATABASE_URL",
-    f"sqlite:///{(BASE_DIR / 'uniforge.db').as_posix()}",
+    "postgresql+psycopg://uniforge:uniforge@localhost:5432/uniforge",
 )
 
 SECRET_KEY = os.getenv(
