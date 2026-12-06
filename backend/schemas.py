@@ -6,8 +6,9 @@ import unicodedata
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from backend.catalog import is_valid_kz_university_email
 from backend.config import (
     ALLOWED_LISTING_TYPES,
     ALLOWED_ROLES,
@@ -75,7 +76,12 @@ class RegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: EmailStr) -> str:
-        return str(v).strip().lower()
+        cleaned = str(v).strip().lower()
+        if not is_valid_kz_university_email(cleaned):
+            raise ValueError(
+                "Please use a Kazakhstan university email address (.edu.kz, .ac.kz, or recognized KZ university domain)."
+            )
+        return cleaned
 
     @field_validator("university")
     @classmethod
@@ -104,7 +110,12 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, v: EmailStr) -> str:
-        return str(v).strip().lower()
+        cleaned = str(v).strip().lower()
+        if not is_valid_kz_university_email(cleaned):
+            raise ValueError(
+                "Please use a Kazakhstan university email address (.edu.kz, .ac.kz, or recognized KZ university domain)."
+            )
+        return cleaned
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -209,8 +220,8 @@ class ListingCreate(BaseModel):
     desc: str = Field(..., min_length=5, max_length=2000)
     overview: str = Field(default="", max_length=4000)
     uni: str = Field(..., min_length=2, max_length=100)
-    roles: list[str] = Field(..., min_length=1)
-    tech: list[str] = Field(..., min_length=1)
+    roles: list[str] = Field(default_factory=list)
+    tech: list[str] = Field(default_factory=list)
     github: str = Field(default="", max_length=255)
     team_max: int | None = Field(default=None, ge=2, le=20)
 
@@ -243,13 +254,26 @@ class ListingCreate(BaseModel):
     def validate_github(cls, v: str) -> str:
         return _validate_https_host(v, ("github.com", "www.github.com"), "GitHub")
 
+    @model_validator(mode="after")
+    def validate_by_listing_type(self) -> "ListingCreate":
+        if self.type == "project":
+            self.roles = []
+            if not self.tech and not self.github:
+                raise ValueError("Select at least one technology or provide a GitHub URL.")
+        else:
+            if not self.roles:
+                raise ValueError("Select at least one role for hackathons and competitions.")
+            if not self.tech:
+                raise ValueError("Select at least one technology.")
+        return self
+
 
 class ListingUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=150)
     desc: str | None = Field(default=None, min_length=5, max_length=2000)
     overview: str | None = Field(default=None, max_length=4000)
     uni: str | None = Field(default=None, min_length=2, max_length=100)
-    roles: list[str] | None = Field(default=None, min_length=1)
+    roles: list[str] | None = Field(default=None)
     tech: list[str] | None = Field(default=None, min_length=1)
     github: str | None = Field(default=None, max_length=255)
 
@@ -295,6 +319,12 @@ class MembershipRoleUpdate(BaseModel):
     access_role: Literal["admin", "member"]
 
 
+class ListingTitleHistoryEntry(BaseModel):
+    previous_title: str
+    new_title: str
+    changed_at: datetime
+
+
 class ListingResponse(BaseModel):
     id: int
     owner_id: int
@@ -320,6 +350,7 @@ class ListingResponse(BaseModel):
     can_apply: bool = False
     pending_application_count: int | None = None
     members: list[ListingMember] = Field(default_factory=list)
+    previous_titles: list[ListingTitleHistoryEntry] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -360,9 +391,21 @@ class LikeToggleResponse(BaseModel):
     likes: int
 
 
-class BlockedStudent(BaseModel):
-    user_id: int
-    full_name: str
+class GitHubExtractRequest(BaseModel):
+    github: str = Field(..., min_length=10, max_length=255)
+
+    @field_validator("github")
+    @classmethod
+    def validate_github(cls, v: str) -> str:
+        cleaned = _validate_https_host(v, ("github.com", "www.github.com"), "GitHub")
+        if not cleaned:
+            raise ValueError("Enter a valid GitHub repository URL.")
+        return cleaned
+
+
+class GitHubExtractResponse(BaseModel):
+    tech: list[str]
+    message: str
 
 
 class MessageCreate(BaseModel):
@@ -377,9 +420,21 @@ class MessageCreate(BaseModel):
         return value
 
 
+class MessageAttachmentResponse(BaseModel):
+    id: int
+    original_name: str
+    mime_type: str
+    media_kind: Literal["image", "video", "audio", "file"]
+    size_bytes: int
+    url: str
+
+
 class MessageResponse(BaseModel):
     id: int
     user_id: int
     full_name: str
+    avatar_url: str = ""
     body: str
+    encrypted: bool = True
+    attachments: list[MessageAttachmentResponse] = Field(default_factory=list)
     created_at: datetime

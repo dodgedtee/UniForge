@@ -3,6 +3,29 @@
  * Loads listing info by URL ?id=... and tailors roles & join/contribute flow by listing type.
  */
 
+function renderTitleHistory(historyEl, previousTitles) {
+  if (!historyEl) return;
+  if (!Array.isArray(previousTitles) || previousTitles.length === 0) {
+    historyEl.innerHTML = "";
+    historyEl.classList.add("hidden");
+    return;
+  }
+
+  const escapeHTML = window.UniForgeData.escapeHTML;
+  const items = previousTitles
+    .map(entry => {
+      const dateStr = entry.changed_at
+        ? new Date(entry.changed_at).toLocaleDateString()
+        : "";
+      const dateLabel = dateStr ? ` <small>(${escapeHTML(dateStr)})</small>` : "";
+      return `<span class="title-history-item"><del>${escapeHTML(entry.previous_title)}</del>${dateLabel}</span>`;
+    })
+    .join(" ");
+
+  historyEl.innerHTML = `<span class="title-history-label">Previously named:</span><span class="title-history-list">${items}</span>`;
+  historyEl.classList.remove("hidden");
+}
+
 const DETAIL_COPY = {
   project: {
     aboutHeading: "About This Project",
@@ -144,6 +167,7 @@ async function renderProjectDetail() {
   }
 
   document.getElementById("project-title").textContent = item.title;
+  renderTitleHistory(document.getElementById("project-title-history"), item.previous_titles);
   document.getElementById("project-summary").textContent = item.desc;
   document.getElementById("project-uni").textContent = item.uni;
 
@@ -203,6 +227,23 @@ async function renderProjectDetail() {
   document.getElementById("about-heading").textContent = copy.aboutHeading;
   document.getElementById("project-overview").textContent = item.overview || item.desc;
 
+  const techListEl = document.getElementById("project-tech");
+  const renderTechTags = techArr => {
+    if (!techListEl) return;
+    techListEl.innerHTML = (techArr || [])
+      .map(t => `<span class="hf-tag">${escapeHTML(t)}</span>`)
+      .join("");
+  };
+  renderTechTags(item.tech);
+
+  if (remote && item.my_access_role === "owner") {
+    setupOwnerInlineEditing(item, {
+      escapeHTML,
+      listingRequest,
+      renderTechTags
+    });
+  }
+
   if (remote) {
     const members = document.getElementById("project-members");
     const memberFeedback = document.getElementById("member-feedback");
@@ -257,12 +298,6 @@ async function renderProjectDetail() {
             self ? "Leave this project?" : `Remove ${member.full_name} from this project?`
           );
         }
-        if (access === "owner") {
-          addMemberAction(
-            actions, member, "Block from Project", { method: "PUT" },
-            `Block ${member.full_name} from this project?`, "blocks"
-          );
-        }
         if (actions.childElementCount) {
           menu.append(summary, actions);
           row.append(menu);
@@ -272,7 +307,6 @@ async function renderProjectDetail() {
     }
     document.getElementById("project-members-section").classList.remove("hidden");
     if (access) setupProjectChat(item.id, listingRequest);
-    if (access === "owner") setupProjectBlocks(item.id, listingRequest);
   }
 
   // The application form uses the roles offered by the listing.
@@ -323,6 +357,12 @@ async function renderProjectDetail() {
     );
     if (remote) {
       const owner = item.my_access_role === "owner";
+      const contributeSection = document.getElementById("contribute-section");
+      if (owner) {
+        contributeSection?.classList.add("hidden");
+        return;
+      }
+      contributeSection?.classList.remove("hidden");
       const full = item.teamMax != null && item.teamCurrent >= item.teamMax;
       document.getElementById("team-full-label").classList.toggle("hidden", !full);
       const membershipStatus = {
@@ -427,53 +467,260 @@ async function renderProjectDetail() {
   });
 }
 
-function setupProjectBlocks(listingId, listingRequest) {
-  const section = document.getElementById("project-blocks");
-  const rows = document.getElementById("project-blocked-students");
-  const feedback = document.getElementById("project-block-feedback");
-  const blocksPath = `/${listingId}/blocks`;
-  section.classList.remove("hidden");
-
-  section.addEventListener("toggle", async () => {
-    if (!section.open) return;
-    feedback.textContent = "Loading blocked students...";
-    try {
-      const students = await listingRequest(blocksPath);
-      rows.replaceChildren(...students.map(student => {
-        const row = document.createElement("li");
-        const name = document.createElement("span");
-        name.textContent = student.full_name;
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "btn btn-secondary";
-        button.textContent = "Unblock";
-        button.addEventListener("click", async () => {
-          button.disabled = true;
-          feedback.textContent = "";
-          try {
-            await listingRequest(`${blocksPath}/${student.user_id}`, { method: "DELETE" });
-            row.remove();
-            if (!rows.childElementCount) feedback.textContent = "No blocked students.";
-          } catch (error) {
-            feedback.textContent = error.message;
-            button.disabled = false;
-          }
-        });
-        row.append(name, button);
-        return row;
-      }));
-      feedback.textContent = students.length ? "" : "No blocked students.";
-    } catch (error) {
-      feedback.textContent = error.message;
-    }
-  });
-}
-
 document.addEventListener("DOMContentLoaded", () => {
   window.UniForgeData.setupMobileNav();
   window.UniForgeData.setupFooterYear();
   renderProjectDetail();
 });
+
+function setupOwnerInlineEditing(item, helpers) {
+  const { escapeHTML, listingRequest, renderTechTags } = helpers;
+  const isProject = item.type === "project";
+  const uniSelect = document.getElementById("owner-input-uni");
+  const techGroup = document.getElementById("owner-input-tech");
+  const rolesGroup = document.getElementById("owner-input-roles");
+  const deleteBtn = document.getElementById("owner-delete-btn");
+  const githubBar = document.getElementById("owner-github-bar");
+  const syncGithubBtn = document.getElementById("btn-sync-github-tech");
+  const syncStatusEl = document.getElementById("tech-sync-status");
+
+  deleteBtn?.classList.remove("hidden");
+  if (isProject) {
+    githubBar?.classList.remove("hidden");
+    syncGithubBtn?.classList.toggle("hidden", !item.github);
+  }
+
+  document.querySelectorAll("[data-owner-edit]").forEach(btn => {
+    const field = btn.getAttribute("data-owner-edit");
+    if (field === "github" && !isProject) return;
+    if (field === "roles" && isProject) return;
+    btn.classList.remove("hidden");
+  });
+
+  if (window.UniForgeCatalog) {
+    window.UniForgeCatalog.loadOptions().then(opts => {
+      window.UniForgeCatalog.populateSelect(uniSelect, opts.universities, {
+        placeholder: "Select university",
+        currentValue: item.uni
+      });
+      window.UniForgeCatalog.populateChoiceChips(techGroup, opts.tech_stack, item.tech || [], {
+        searchPlaceholder: "Search technologies..."
+      });
+      if (!isProject) {
+        window.UniForgeCatalog.populateChoiceChips(rolesGroup, opts.roles, item.roles || [], {
+          searchPlaceholder: "Search roles..."
+        });
+      }
+    });
+  }
+
+  const getChecked = el =>
+    Array.from(el?.querySelectorAll('input[type="checkbox"]:checked') || []).map(cb => cb.value);
+  const setChecked = (el, values) => {
+    const selected = new Set(values || []);
+    el?.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.checked = selected.has(cb.value);
+    });
+  };
+
+  function openOwnerEditor(field) {
+    const editor = document.getElementById(`owner-editor-${field}`);
+    const errEl = document.getElementById(`owner-err-${field}`);
+    if (!editor) return;
+    if (errEl) errEl.textContent = "";
+
+    if (field === "title") {
+      document.getElementById("owner-input-title").value = item.title || "";
+    } else if (field === "desc") {
+      document.getElementById("owner-input-desc").value = item.desc || "";
+    } else if (field === "uni") {
+      if (uniSelect) uniSelect.value = item.uni || "";
+    } else if (field === "github") {
+      document.getElementById("owner-input-github").value = item.github || "";
+    } else if (field === "overview") {
+      document.getElementById("owner-input-overview").value = item.overview || item.desc || "";
+    } else if (field === "tech") {
+      setChecked(techGroup, item.tech || []);
+    } else if (field === "roles") {
+      setChecked(rolesGroup, item.roles || []);
+    }
+
+    editor.classList.remove("hidden");
+    editor.querySelector("input, select, textarea")?.focus();
+  }
+
+  function closeOwnerEditor(field) {
+    const editor = document.getElementById(`owner-editor-${field}`);
+    const errEl = document.getElementById(`owner-err-${field}`);
+    if (errEl) errEl.textContent = "";
+    editor?.classList.add("hidden");
+  }
+
+  async function saveOwnerField(field) {
+    const errEl = document.getElementById(`owner-err-${field}`);
+    const saveBtn = document.querySelector(`[data-owner-save="${field}"]`);
+    if (errEl) errEl.textContent = "";
+
+    const body = {};
+    if (field === "title") {
+      const val = document.getElementById("owner-input-title").value.trim();
+      if (val.length < 2) {
+        if (errEl) errEl.textContent = "Title must be at least 2 characters.";
+        return;
+      }
+      body.title = val;
+    } else if (field === "desc") {
+      const val = document.getElementById("owner-input-desc").value.trim();
+      if (val.length < 5) {
+        if (errEl) errEl.textContent = "Summary must be at least 5 characters.";
+        return;
+      }
+      body.desc = val;
+    } else if (field === "uni") {
+      const val = uniSelect?.value;
+      if (!val) {
+        if (errEl) errEl.textContent = "Choose a university.";
+        return;
+      }
+      body.uni = val;
+    } else if (field === "github") {
+      body.github = document.getElementById("owner-input-github").value.trim();
+    } else if (field === "overview") {
+      body.overview = document.getElementById("owner-input-overview").value.trim();
+    } else if (field === "tech") {
+      const picked = getChecked(techGroup);
+      if (picked.length === 0) {
+        if (errEl) errEl.textContent = "Select at least one technology.";
+        return;
+      }
+      body.tech = picked;
+    } else if (field === "roles") {
+      const picked = getChecked(rolesGroup);
+      if (picked.length === 0) {
+        if (errEl) errEl.textContent = "Select at least one role.";
+        return;
+      }
+      body.roles = picked;
+    }
+
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const saved = await listingRequest(`/${item.id}`, { method: "PUT", body });
+      Object.assign(item, saved);
+
+      document.title = `${saved.title} — UniForge`;
+      document.getElementById("project-title").textContent = saved.title;
+      renderTitleHistory(document.getElementById("project-title-history"), saved.previous_titles);
+      document.getElementById("project-summary").textContent = saved.desc;
+      document.getElementById("project-uni").textContent = saved.uni;
+      document.getElementById("project-overview").textContent = saved.overview || saved.desc;
+      renderTechTags(saved.tech);
+
+      if (!isProject) {
+        const rolesEl = document.getElementById("project-roles");
+        if (rolesEl) {
+          rolesEl.innerHTML = (saved.roles || [])
+            .map(r => `<span class="hf-tag hf-tag-role">${escapeHTML(r)}</span>`)
+            .join("");
+        }
+      }
+
+      const existingExtra = document.getElementById("project-extra-info");
+      if (existingExtra && isProject) {
+        const oldLink = existingExtra.querySelector("a");
+        if (oldLink) oldLink.remove();
+        if (saved.github) {
+          try {
+            const url = new URL(saved.github);
+            if (url.protocol === "https:") {
+              const link = document.createElement("a");
+              link.href = url.href;
+              link.textContent = "View on GitHub ↗";
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              existingExtra.appendChild(link);
+            }
+          } catch {
+            // Ignore
+          }
+        }
+        syncGithubBtn?.classList.toggle("hidden", !saved.github);
+        setChecked(techGroup, saved.tech || []);
+      }
+
+      closeOwnerEditor(field);
+    } catch (error) {
+      if (errEl) errEl.textContent = error.message || "Could not update listing.";
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
+  document.querySelectorAll("[data-owner-edit]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const field = btn.getAttribute("data-owner-edit");
+      const editor = document.getElementById(`owner-editor-${field}`);
+      if (editor?.classList.contains("hidden")) {
+        openOwnerEditor(field);
+      } else {
+        closeOwnerEditor(field);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-owner-cancel]").forEach(btn => {
+    btn.addEventListener("click", () => closeOwnerEditor(btn.getAttribute("data-owner-cancel")));
+  });
+
+  document.querySelectorAll("[data-owner-save]").forEach(btn => {
+    btn.addEventListener("click", () => saveOwnerField(btn.getAttribute("data-owner-save")));
+  });
+
+  syncGithubBtn?.addEventListener("click", async () => {
+    if (!item.github || syncGithubBtn.disabled) return;
+    syncGithubBtn.disabled = true;
+    if (syncStatusEl) {
+      syncStatusEl.textContent = "Analyzing GitHub repository...";
+      syncStatusEl.classList.remove("hidden");
+    }
+    try {
+      const extracted = await listingRequest("/extract-tech", {
+        method: "POST",
+        body: { github: item.github }
+      });
+      const detected = extracted.tech || [];
+      if (detected.length === 0) {
+        if (syncStatusEl) syncStatusEl.textContent = extracted.message || "No technologies detected from GitHub.";
+        return;
+      }
+      const merged = [...new Set([...(item.tech || []), ...detected])];
+      const saved = await listingRequest(`/${item.id}`, {
+        method: "PUT",
+        body: { tech: merged }
+      });
+      Object.assign(item, saved);
+      renderTechTags(saved.tech);
+      setChecked(techGroup, saved.tech || []);
+      if (syncStatusEl) syncStatusEl.textContent = extracted.message || `Synced ${detected.length} technologies from GitHub.`;
+    } catch (error) {
+      if (syncStatusEl) syncStatusEl.textContent = error.message || "Failed to sync from GitHub.";
+    } finally {
+      syncGithubBtn.disabled = false;
+    }
+  });
+
+  deleteBtn?.addEventListener("click", async () => {
+    if (!confirm(`Delete "${item.title}"? This action cannot be undone.`)) return;
+    deleteBtn.disabled = true;
+    try {
+      await listingRequest(`/${item.id}`, { method: "DELETE" });
+      window.location.href = "explore.html";
+    } catch (error) {
+      alert(error.message || "Could not delete listing.");
+      deleteBtn.disabled = false;
+    }
+  });
+}
 
 window.addEventListener("pageshow", event => {
   if (event.persisted && new URLSearchParams(location.search).get("source") === "server") {

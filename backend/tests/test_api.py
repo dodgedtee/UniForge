@@ -513,33 +513,15 @@ def test_reapply_after_decline_leaving_and_removal(client: TestClient):
     ]
 
 
-def test_project_block_revokes_access_and_chat(client: TestClient):
+def test_project_chat_access_and_membership_lifecycle(client: TestClient):
     path, applicant_id, owner, applicant = _project_with_applicant(client)
     messages = f"{path}/messages"
-    blocks = f"{path}/blocks/{applicant_id}"
+    assert client.get(f"{path}/blocks", headers=owner).status_code == 404
     assert client.get(messages).status_code == 401
     assert client.get(messages, headers=applicant).status_code == 403
     assert client.post(messages, headers=applicant, json={"body": "Test"}).status_code == 403
     assert client.post(messages, headers=owner, json={"body": "  "}).status_code == 422
-    assert client.put(blocks, headers=applicant).status_code == 403
 
-    pending = client.post(f"{path}/contribute", headers=applicant, json={"role": "Frontend"}).json()
-    assert client.put(blocks, headers=owner).status_code == 204
-    assert client.get(f"{path}/applications?pending_only=true", headers=owner).json() == []
-    assert client.patch(
-        f"{path}/applications/{pending['id']}", headers=owner, json={"status": "accepted"},
-    ).status_code == 404
-    assert client.get(path, headers=applicant).status_code == 404
-    assert client.get("/api/listings", headers=applicant).json() == []
-    assert client.get("/api/listings/applications/mine", headers=applicant).json() == []
-    assert client.post(f"{path}/like", headers=applicant).status_code == 404
-    assert client.post(f"{path}/contribute", headers=applicant, json={}).status_code == 404
-    assert client.get(messages, headers=applicant).status_code == 404
-    assert client.get(f"{path}/blocks", headers=owner).json()[0]["user_id"] == applicant_id
-
-    assert client.delete(blocks, headers=owner).status_code == 204
-    assert client.get(path, headers=applicant).json()["can_apply"]
-    assert client.get(messages, headers=applicant).status_code == 403
     applied = client.post(f"{path}/contribute", headers=applicant, json={"role": "Frontend"}).json()
     assert client.patch(
         f"{path}/applications/{applied['id']}", headers=owner, json={"status": "accepted"},
@@ -555,10 +537,8 @@ def test_project_block_revokes_access_and_chat(client: TestClient):
     assert client.patch(
         f"{path}/applications/{applied['id']}", headers=owner, json={"status": "accepted"},
     ).status_code == 200
-    assert client.put(blocks, headers=owner).status_code == 204
-    assert client.get("/api/listings/joined", headers=applicant).json() == []
-    assert client.get(path, headers=owner).json()["contributors_count"] == 1
-    assert client.post(messages, headers=applicant, json={"body": "Test"}).status_code == 404
+    assert len(client.get("/api/listings/joined", headers=applicant).json()) == 1
+    assert client.get(path, headers=owner).json()["contributors_count"] == 2
     assert client.get(messages, headers=owner).json() == [greeting, reply]
 
 
@@ -622,4 +602,373 @@ def test_avatar_upload_serve_replace_and_delete(client: TestClient, tmp_path, mo
     assert deleted.status_code == 200
     assert deleted.json()["avatar_url"] == ""
     assert client.get(url2).status_code == 404
+
+
+def test_kz_university_emails_normalized_schema_project_roles_and_title_history(client: TestClient):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    import backend.main as main_module
+    from backend.models import Listing, Technology, University, User
+
+    # Options expose rich KZ catalog, roles, tech stack, and logo-derived palettes
+    opts = client.get("/api/auth/options").json()
+    assert len(opts["universities"]) >= 40
+    assert "KazNU (Al-Farabi)" in opts["universities"]
+    assert "Fullstack" in opts["roles"]
+    assert "TypeScript" in opts["tech_stack"]
+    assert "SDU" in opts["university_themes"]
+
+    # Non-KZ emails rejected
+    non_kz = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Test Student",
+            "email": "student@gmail.com",
+            "password": "StrongPass123",
+            "university": "SDU",
+            "role": "Backend",
+            "skills": ["Python"],
+        },
+    )
+    assert non_kz.status_code == 422
+
+    # Official Kazakhstan university domains accepted
+    for idx, (email, uni) in enumerate([
+        ("ali@kaznu.kz", "KazNU (Al-Farabi)"),
+        ("dana@satbayev.university", "Satbayev University"),
+        ("arman@astanait.edu.kz", "AITU"),
+        ("zere@nu.edu.kz", "Nazarbayev University"),
+    ]):
+        res = client.post(
+            "/api/auth/register",
+            json={
+                "full_name": f"Student {idx}",
+                "email": email,
+                "password": "StrongPass123",
+                "university": uni,
+                "role": "Fullstack",
+                "skills": ["Python", "TypeScript"],
+            },
+        )
+        assert res.status_code == 201, f"Expected 201 for {email}, got {res.text}"
+
+    # Verify normalized FK & M2M relationships persisted in SQLAlchemy tables
+    token = _register_user(client, "norm@sdu.edu.kz").json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    with Session(main_module.engine) as db:
+        user = db.scalar(select(User).where(User.email == "ali@kaznu.kz"))
+        assert user is not None
+        assert user.university_id is not None
+        assert user.primary_role_id is not None
+        assert db.get(University, user.university_id).name == "KazNU (Al-Farabi)"
+        assert {t.name for t in user.technology_items} == {"Python", "TypeScript"}
+        assert db.scalar(select(Technology).where(Technology.name == "TypeScript")).category == "Languages"
+
+    # Projects strip roles to [], while hackathons preserve roles
+    proj = client.post(
+        "/api/listings",
+        headers=headers,
+        json={
+            "type": "project",
+            "title": "No Roles Project",
+            "desc": "A collaborative project without project role tags.",
+            "uni": "KazNU (Al-Farabi)",
+            "roles": ["Backend", "Frontend"],
+            "tech": ["Python", "TypeScript"],
+            "github": "https://github.com/uniforge/demo",
+        },
+    )
+    assert proj.status_code == 201
+    assert proj.json()["roles"] == []
+
+    # Events record title change history in chronological order
+    hack = client.post(
+        "/api/listings",
+        headers=headers,
+        json={
+            "type": "hackathon",
+            "title": "Almaty Build v1",
+            "desc": "An inter-university hackathon challenge.",
+            "uni": "KBTU",
+            "roles": ["Backend", "AI / ML"],
+            "tech": ["Python", "FastAPI"],
+        },
+    )
+    assert hack.status_code == 201
+    hack_id = hack.json()["id"]
+    assert hack.json()["roles"] == ["Backend", "AI / ML"]
+
+    assert client.put(f"/api/listings/{hack_id}", headers=headers, json={"title": "Almaty Build v2"}).status_code == 200
+    upd2 = client.put(f"/api/listings/{hack_id}", headers=headers, json={"title": "Almaty Build Final"})
+    assert upd2.status_code == 200
+    history = upd2.json()["previous_titles"]
+    assert [h["previous_title"] for h in history] == ["Almaty Build v2", "Almaty Build v1"]
+
+    with Session(main_module.engine) as db:
+        listing = db.get(Listing, hack_id)
+        assert listing.university_id is not None
+        assert {r.name for r in listing.role_items} == {"Backend", "AI / ML"}
+        assert {t.name for t in listing.technology_items} == {"Python", "FastAPI"}
+
+
+def test_github_tech_extraction_and_inline_event_updates(client: TestClient, monkeypatch):
+    import json
+    import backend.services.github_analyzer as analyzer
+
+    class FakeResponse:
+        def __init__(self, status_code: int, payload=None, text_body: str = ""):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = text_body
+
+        @property
+        def is_success(self) -> bool:
+            return 200 <= self.status_code < 300
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url: str):
+            if url.endswith("/uniforge/campus-ai"):
+                return FakeResponse(200, {"language": "Python", "topics": ["docker", "fastapi"]})
+            if url.endswith("/languages"):
+                return FakeResponse(200, {"Python": 12000, "TypeScript": 4500})
+            if url.endswith("/contents"):
+                return FakeResponse(
+                    200,
+                    [
+                        {"name": "Dockerfile"},
+                        {"name": "backend", "type": "dir"},
+                        {"name": "frontend", "type": "dir"},
+                    ],
+                )
+            if url.endswith("/contents/backend"):
+                return FakeResponse(
+                    200,
+                    [{"name": "requirements.txt", "download_url": "https://raw.githubusercontent.com/u/r/main/backend/requirements.txt"}],
+                )
+            if url.endswith("/contents/frontend"):
+                return FakeResponse(
+                    200,
+                    [{"name": "package.json", "download_url": "https://raw.githubusercontent.com/u/r/main/frontend/package.json"}],
+                )
+            if url.endswith("requirements.txt"):
+                return FakeResponse(200, text_body="fastapi>=0.115.0\npsycopg[binary]>=3.2\n")
+            if url.endswith("package.json"):
+                return FakeResponse(200, text_body=json.dumps({"dependencies": {"react": "^18.0.0", "tailwindcss": "^3.0.0"}}))
+            return FakeResponse(404)
+
+    monkeypatch.setattr(analyzer.httpx, "Client", FakeClient)
+
+    owner_token = _register_user(client, "gh-owner@sdu.edu.kz").json()["access_token"]
+    other_token = _register_user(client, "gh-other@kbtu.kz").json()["access_token"]
+    h_owner = {"Authorization": f"Bearer {owner_token}"}
+    h_other = {"Authorization": f"Bearer {other_token}"}
+
+    extracted = client.post(
+        "/api/listings/extract-tech",
+        headers=h_owner,
+        json={"github": "https://github.com/uniforge/campus-ai"},
+    )
+    assert extracted.status_code == 200
+    assert set(extracted.json()["tech"]) >= {"Python", "TypeScript", "Docker", "FastAPI", "React", "Tailwind CSS", "PostgreSQL"}
+
+    # Project creation with omitted tech auto-extracts from GitHub repo
+    auto_project = client.post(
+        "/api/listings",
+        headers=h_owner,
+        json={
+            "type": "project",
+            "title": "Auto Stack Project",
+            "desc": "Project whose stack comes from GitHub automatically.",
+            "uni": "SDU",
+            "tech": ["GitHub Actions"],
+            "github": "https://github.com/uniforge/campus-ai",
+        },
+    )
+    assert auto_project.status_code == 201
+    assert "GitHub Actions" in auto_project.json()["tech"]
+    assert "FastAPI" in auto_project.json()["tech"]
+    assert "React" in auto_project.json()["tech"]
+    assert auto_project.json()["roles"] == []
+
+    # Updating github on an existing project also merges extracted stack automatically
+    manual_proj = client.post(
+        "/api/listings",
+        headers=h_owner,
+        json={
+            "type": "project",
+            "title": "Later Linked Repo",
+            "desc": "Created without GitHub first, linked afterwards.",
+            "uni": "SDU",
+            "tech": ["Go"],
+        },
+    ).json()
+    linked = client.put(
+        f"/api/listings/{manual_proj['id']}",
+        headers=h_owner,
+        json={"github": "https://github.com/uniforge/campus-ai"},
+    )
+    assert linked.status_code == 200
+    assert set(linked.json()["tech"]) >= {"Go", "Python", "FastAPI", "React", "Docker"}
+
+    # Event owner can update single fields inline; non-owner receives 403
+    comp = client.post(
+        "/api/listings",
+        headers=h_owner,
+        json={
+            "type": "competition",
+            "title": "ICPC Trial 1",
+            "desc": "Initial competition description.",
+            "uni": "KBTU",
+            "roles": ["Algorithms"],
+            "tech": ["C++"],
+        },
+    ).json()
+    comp_id = comp["id"]
+    assert client.put(f"/api/listings/{comp_id}", headers=h_other, json={"desc": "Not allowed update"}).status_code == 403
+
+    updated = client.put(
+        f"/api/listings/{comp_id}",
+        headers=h_owner,
+        json={"roles": ["Algorithms", "Competitive Programming"]},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["roles"] == ["Algorithms", "Competitive Programming"]
+
+
+def test_encrypted_chat_avatars_and_media_attachments(client: TestClient, tmp_path, monkeypatch):
+    from sqlalchemy.orm import Session
+    import backend.config as config_module
+    import backend.main as main_module
+    import backend.routers.auth as auth_router
+    import backend.routers.listings as listings_router
+    from backend.models import ListingMessage, MessageAttachment
+
+    monkeypatch.setattr(config_module, "UPLOADS_DIR", tmp_path)
+    monkeypatch.setattr(auth_router, "UPLOADS_DIR", tmp_path)
+    monkeypatch.setattr(listings_router, "UPLOADS_DIR", tmp_path)
+    monkeypatch.setattr(main_module, "UPLOADS_DIR", tmp_path)
+
+    owner_token = _register_user(client, "chat-owner@sdu.edu.kz").json()["access_token"]
+    member_token = _register_user(client, "chat-member@kbtu.kz").json()["access_token"]
+    outsider_token = _register_user(client, "chat-outsider@nu.edu.kz").json()["access_token"]
+    h_owner = {"Authorization": f"Bearer {owner_token}"}
+    h_member = {"Authorization": f"Bearer {member_token}"}
+    h_outsider = {"Authorization": f"Bearer {outsider_token}"}
+
+    # Upload avatar for owner so chat messages include sender avatar_url
+    avatar_png = b"\x89PNG\r\n\x1a\n" + b"\x01" * 24
+    av = client.post(
+        "/api/auth/me/avatar",
+        headers=h_owner,
+        files={"file": ("owner.png", avatar_png, "image/png")},
+    )
+    assert av.status_code == 200
+    owner_avatar_url = av.json()["avatar_url"]
+
+    listing_id = client.post(
+        "/api/listings",
+        headers=h_owner,
+        json={
+            "type": "project",
+            "title": "Encrypted Chat Project",
+            "desc": "Testing AES-GCM chat and media attachments.",
+            "uni": "SDU",
+            "tech": ["Python"],
+        },
+    ).json()["id"]
+
+    req_id = client.post(
+        f"/api/listings/{listing_id}/contribute",
+        headers=h_member,
+        json={"role": "", "note": "Count me in!"},
+    ).json()["id"]
+    assert client.patch(
+        f"/api/listings/{listing_id}/applications/{req_id}",
+        headers=h_owner,
+        json={"status": "accepted"},
+    ).status_code == 200
+
+    # Encrypted text message
+    sent = client.post(
+        f"/api/listings/{listing_id}/messages",
+        headers=h_owner,
+        json={"body": "Secret sprint plan"},
+    )
+    assert sent.status_code == 201
+    msg_id = sent.json()["id"]
+    assert sent.json()["body"] == "Secret sprint plan"
+    assert sent.json()["encrypted"] is True
+    assert sent.json()["avatar_url"] == owner_avatar_url
+
+    with Session(main_module.engine) as db:
+        db_row = db.get(ListingMessage, msg_id)
+        assert db_row is not None
+        assert db_row.body.startswith("enc:v1:")
+        assert "Secret sprint plan" not in db_row.body
+
+    fetched = client.get(f"/api/listings/{listing_id}/messages", headers=h_member)
+    assert fetched.status_code == 200
+    assert fetched.json()[0]["body"] == "Secret sprint plan"
+    assert fetched.json()[0]["avatar_url"] == owner_avatar_url
+    assert fetched.json()[0]["encrypted"] is True
+
+    # Upload encrypted media/audio/file attachments
+    doc_bytes = b"Confidential architecture notes!"
+    audio_bytes = b"OggS\x00\x02fake-audio-stream"
+    voice_bytes = b"\x1a\x45\xdf\xa3fake-opus-voice"
+    uploaded = client.post(
+        f"/api/listings/{listing_id}/messages/upload",
+        headers=h_member,
+        data={"body": "Sharing voice note and notes"},
+        files=[
+            ("files", ("notes.txt", doc_bytes, "text/plain")),
+            ("files", ("voice.ogg", audio_bytes, "audio/ogg")),
+        ],
+    )
+    assert uploaded.status_code == 201
+    att_list = uploaded.json()["attachments"]
+    assert len(att_list) == 2
+    assert {a["media_kind"] for a in att_list} == {"file", "audio"}
+
+    # Voice-only message (empty body, audio/webm;codecs=opus voice-*.webm)
+    voice_only = client.post(
+        f"/api/listings/{listing_id}/messages/upload",
+        headers=h_owner,
+        data={"body": ""},
+        files=[("files", ("voice-12345.webm", voice_bytes, "audio/webm;codecs=opus"))],
+    )
+    assert voice_only.status_code == 201
+    assert voice_only.json()["body"] == ""
+    assert voice_only.json()["attachments"][0]["media_kind"] == "audio"
+
+    txt_att = next(a for a in att_list if a["original_name"] == "notes.txt")
+    with Session(main_module.engine) as db:
+        att_row = db.get(MessageAttachment, txt_att["id"])
+        assert att_row is not None
+        raw_disk = (tmp_path / "chat" / att_row.stored_name).read_bytes()
+        assert raw_disk.startswith(b"UFENC1")
+        assert doc_bytes not in raw_disk
+
+    # Member can download decrypted attachment; non-member is forbidden
+    dl_member = client.get(txt_att["url"], headers=h_owner)
+    assert dl_member.status_code == 200
+    assert dl_member.content == doc_bytes
+
+    dl_outsider = client.get(txt_att["url"], headers=h_outsider)
+    assert dl_outsider.status_code == 403
+
+
+
 

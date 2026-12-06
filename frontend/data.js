@@ -12,7 +12,7 @@ const DEFAULT_LISTINGS = [
     desc: "Experimental platform where multiple LLM agents collaborate to write interactive, branching storylines in real-time with user steering.",
     overview:
       "NarrAI explores how specialized AI agents (Worldbuilder, Character Lead, and Plot Critic) can coordinate via stateful graphs to generate coherent, interactive fiction. Students working on this project gain hands-on experience with multi-agent orchestration, streaming WebSocket UIs, and prompt evaluation.",
-    roles: ["Frontend", "AI / ML"],
+    roles: [],
     tech: ["Python", "LangGraph", "React", "FastAPI"],
     uni: "SDU",
     leader: "Alikhan Saparov",
@@ -45,7 +45,7 @@ const DEFAULT_LISTINGS = [
     desc: "High-performance financial tracking and transparent budget ledger API designed for university student clubs and event treasurers.",
     overview:
       "Student organizations often track event budgets across messy spreadsheets. FinTrack provides a clean REST API with role-based approvals, receipt attachments, and automated expense reports tailored for university clubs.",
-    roles: ["QA", "Backend"],
+    roles: [],
     tech: ["Java", "PostgreSQL", "Docker"],
     uni: "KBTU",
     leader: "Dana Bekova",
@@ -61,7 +61,7 @@ const DEFAULT_LISTINGS = [
     desc: "Cross-platform mobile app tracking campus energy usage and incentivizing sustainable student habits through gamified challenges.",
     overview:
       "EcoCampus connects dorms and university departments through friendly sustainability challenges. Students log recycling and energy-saving actions, earn campus badges, and track real-time leaderboard impact.",
-    roles: ["Mobile", "UI/UX", "Backend"],
+    roles: [],
     tech: ["Flutter", "Node.js", "PostgreSQL"],
     uni: "Nazarbayev University",
     leader: "Timur Nurlanov",
@@ -94,7 +94,7 @@ const DEFAULT_LISTINGS = [
     desc: "Isolated containerized virtual labs for university students to practice network defense, CTF challenges, and penetration testing safely.",
     overview:
       "Designed for university cybersecurity clubs, CyberDefense Sandbox spins up ephemeral Docker network topologies where students can practice offensive/defensive scenarios without risking campus networks.",
-    roles: ["Security", "Backend"],
+    roles: [],
     tech: ["Docker", "Go", "Python"],
     uni: "AITU",
     leader: "Dias Marat",
@@ -144,7 +144,7 @@ const DEFAULT_LISTINGS = [
     desc: "Real-time markdown workspace with AI flashcard generation and shared course roadmaps built by SDU sophomore students.",
     overview:
       "StudySync turns lecture notes into structured study guides and spaced-repetition flashcards that classmates can co-edit and review together before midterms.",
-    roles: ["Frontend", "UI/UX", "QA"],
+    roles: [],
     tech: ["React", "Node.js", "PostgreSQL"],
     uni: "SDU",
     leader: "Madina Karim",
@@ -177,7 +177,7 @@ const DEFAULT_LISTINGS = [
     desc: "Open-source medical imaging triage assistant built by NU bioengineering and CS students using lightweight vision-language pipelines.",
     overview:
       "MedScan is an educational research tool exploring fast local triage summaries for clinical study datasets, pairing a Python FastAPI inference service with a clean React viewer.",
-    roles: ["AI / ML", "Frontend"],
+    roles: [],
     tech: ["Python", "FastAPI", "React"],
     uni: "Nazarbayev University",
     leader: "Arman Kassymov",
@@ -210,7 +210,7 @@ const DEFAULT_LISTINGS = [
     desc: "3D multi-agent pathfinding and obstacle avoidance simulator for search-and-rescue student robotics competitions.",
     overview:
       "A simulation testbed for testing A*, RRT*, and multi-drone collision avoidance algorithms before deploying code onto physical student robotics hardware.",
-    roles: ["Algorithms", "Backend"],
+    roles: [],
     tech: ["C++", "Python", "Docker"],
     uni: "KBTU",
     leader: "Ilyas Akhmetov",
@@ -226,7 +226,7 @@ const DEFAULT_LISTINGS = [
     desc: "Verified student-only mobile app for buying, selling, and exchanging textbooks, electronics, and dorm essentials on campus.",
     overview:
       "DormSwap replaces chaotic dorm group chats with a clean, student-verified marketplace featuring campus pickup spots, saved searches, and fair peer reviews.",
-    roles: ["Mobile", "UI/UX", "Backend"],
+    roles: [],
     tech: ["Flutter", "Node.js", "PostgreSQL"],
     uni: "SDU",
     leader: "Aigerim Tursyn",
@@ -276,7 +276,7 @@ const DEFAULT_LISTINGS = [
     desc: "Lightweight container orchestration dashboard allowing student teams to deploy hackathon backends in one click on university servers.",
     overview:
       "KubeLite simplifies deploying Dockerized student projects with automatic preview URLs, log streaming, and resource quotas tailored for university lab clusters.",
-    roles: ["Security", "Backend", "QA"],
+    roles: [],
     tech: ["Go", "Docker", "PostgreSQL"],
     uni: "KBTU",
     leader: "Olzhas Bekturov",
@@ -309,7 +309,7 @@ const DEFAULT_LISTINGS = [
     desc: "Collaborative open-source tool for cleaning, annotating, and evaluating Kazakh-language instruction datasets for student AI research.",
     overview:
       "KazNLP empowers student researchers to build higher-quality Kazakh NLP models through transparent dataset curation, deduplication, and reproducible evaluation suites.",
-    roles: ["AI / ML", "QA"],
+    roles: [],
     tech: ["Python", "LangGraph", "PostgreSQL"],
     uni: "Nazarbayev University",
     leader: "Zere Suleimen",

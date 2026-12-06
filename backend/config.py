@@ -23,36 +23,13 @@ ACCESS_TOKEN_EXPIRE_MINUTES = int(
     os.getenv("UNIFORGE_TOKEN_EXPIRE_MINUTES", str(60 * 24 * 7))
 )
 
-ALLOWED_UNIVERSITIES = (
-    "SDU",
-    "KBTU",
-    "Nazarbayev University",
-    "AITU",
-)
-
-ALLOWED_ROLES = (
-    "Frontend",
-    "Backend",
-    "AI / ML",
-    "UI/UX",
-    "Mobile",
-    "Security",
-    "QA",
-    "Algorithms",
-)
-
-ALLOWED_TECH_STACK = (
-    "Python",
-    "React",
-    "FastAPI",
-    "LangGraph",
-    "Node.js",
-    "Java",
-    "PostgreSQL",
-    "Docker",
-    "Go",
-    "C++",
-    "Flutter",
+from backend.catalog import (
+    ALLOWED_ROLES,
+    ALLOWED_TECH_STACK,
+    ALLOWED_UNIVERSITIES,
+    KAZAKHSTAN_UNIVERSITIES,
+    TECH_STACK_CATEGORIES,
+    UNIVERSITY_THEME_MAP,
 )
 
 ALLOWED_LISTING_TYPES = ("project", "hackathon", "competition")

@@ -250,6 +250,8 @@
   }
 
   window.UniForgeAuth = {
+    API_BASE,
+    getToken,
     getUser,
     accountStorageKey,
     isLoggedIn,

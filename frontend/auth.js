@@ -6,6 +6,20 @@ document.addEventListener("DOMContentLoaded", () => {
   const auth = window.UniForgeAuth;
   if (!auth) return;
 
+  if (window.UniForgeCatalog) {
+    window.UniForgeCatalog.loadOptions().then(opts => {
+      window.UniForgeCatalog.populateSelect(document.getElementById("reg-university"), opts.universities, {
+        placeholder: "Select university"
+      });
+      window.UniForgeCatalog.populateSelect(document.getElementById("reg-role"), opts.roles, {
+        placeholder: "Select role"
+      });
+      window.UniForgeCatalog.populateChoiceChips(document.getElementById("reg-skills"), opts.tech_stack, [], {
+        searchPlaceholder: "Search technologies..."
+      });
+    });
+  }
+
   const dialog = document.getElementById("join-modal");
   const tabLogin = document.getElementById("tab-login");
   const tabRegister = document.getElementById("tab-register");
@@ -81,13 +95,13 @@ document.addEventListener("DOMContentLoaded", () => {
     let opener;
     document.querySelectorAll("[data-join-link]").forEach(link => {
       if (auth.isLoggedIn()) {
-        if (link.closest(".navbar")) {
+        if (link.closest(".navbar, #mobile-menu, .hero-section")) {
           link.classList.add("hidden");
           return;
         }
 
-        link.href = "profile/profile.html";
-        link.querySelector("[data-join-label]").textContent = "My Profile";
+        link.href = "explore.html";
+        link.querySelector("[data-join-label]").textContent = "Explore Hub";
         return;
       }
 

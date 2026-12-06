@@ -1,36 +1,40 @@
 
 function setupProfile(auth, user) {
-    const editBtn = document.getElementById("edit-profile-btn");
-    const modal = document.getElementById("edit-modal");
-    const closeBtn = document.getElementById("close-edit-modal");
-    const cancelBtn = document.getElementById("cancel-edit");
-    const form = document.getElementById("edit-profile-form");
-
     const nameEl = document.getElementById("profile-name");
     const universityEl = document.getElementById("profile-university");
     const roleEl = document.getElementById("profile-role");
     const aboutEl = document.getElementById("profile-about");
     const skillsEl = document.getElementById("profile-skills");
 
-    const nameInput = document.getElementById("edit-name");
-    const universityInput = document.getElementById("edit-university");
-    const roleInput = document.getElementById("edit-role");
-    const aboutInput = document.getElementById("edit-about");
-    const skillsInput = document.getElementById("edit-skills");
-
-
-    const githubInput = document.getElementById("edit-github");
-    const linkedinInput = document.getElementById("edit-linkedin");
-    const telegramInput = document.getElementById("edit-telegram");
+    const uniSelect = document.getElementById("inline-input-university");
+    const roleSelect = document.getElementById("inline-input-role");
+    const skillsGroup = document.getElementById("inline-input-skills");
 
     const githubLink = document.getElementById("social-github");
     const linkedinLink = document.getElementById("social-linkedin");
     const telegramLink = document.getElementById("social-telegram");
     const socialEmpty = document.getElementById("social-empty");
 
-
     let currentProfile = { ...user, name: user.full_name };
-    let previousFocus = null;
+
+    if (window.UniForgeCatalog) {
+        window.UniForgeCatalog.loadOptions().then(opts => {
+            window.UniForgeCatalog.populateSelect(uniSelect, opts.universities, {
+                placeholder: "Select university",
+                currentValue: currentProfile.university
+            });
+            window.UniForgeCatalog.populateSelect(roleSelect, opts.roles, {
+                placeholder: "Select role",
+                currentValue: currentProfile.role
+            });
+            window.UniForgeCatalog.populateChoiceChips(
+                skillsGroup,
+                opts.tech_stack,
+                currentProfile.skills || [],
+                { searchPlaceholder: "Search skills..." }
+            );
+        });
+    }
 
     function validSocialUrl(value, platform) {
         if (!value) return "";
@@ -62,39 +66,44 @@ function setupProfile(auth, user) {
 
     function renderSocialLinks(profile) {
         const links = [
-            [githubLink, profile.github, "github"],
-            [linkedinLink, profile.linkedin, "linkedin"],
-            [telegramLink, profile.telegram, "telegram"]
+            [githubLink, profile.github, "github", "GitHub"],
+            [linkedinLink, profile.linkedin, "linkedin", "LinkedIn"],
+            [telegramLink, profile.telegram, "telegram", "Telegram"]
         ];
 
         let visibleCount = 0;
 
-        links.forEach(([element, value, platform]) => {
+        links.forEach(([element, value, platform, label]) => {
             const url = validSocialUrl(value || "", platform);
+            const placeholderEl = document.getElementById(`social-${platform}-placeholder`);
 
             if (url) {
                 element.href = url;
                 element.classList.remove("hidden");
+                if (placeholderEl) placeholderEl.classList.add("hidden");
                 visibleCount++;
             } else {
                 element.removeAttribute("href");
                 element.classList.add("hidden");
+                if (placeholderEl) {
+                    placeholderEl.textContent = `${label}: Not added`;
+                    placeholderEl.classList.remove("hidden");
+                }
             }
         });
 
-        socialEmpty.classList.toggle("hidden", visibleCount > 0);
+        socialEmpty?.classList.toggle("hidden", visibleCount > 0);
     }
 
-
     function renderProfile(profile) {
-        nameEl.textContent = profile.name;
+        nameEl.textContent = profile.name || profile.full_name;
         universityEl.textContent = profile.university;
         roleEl.textContent = profile.role;
-        aboutEl.textContent = profile.about;
+        aboutEl.textContent = profile.about || "No bio added yet.";
 
         skillsEl.replaceChildren();
 
-        profile.skills.forEach(skill => {
+        (profile.skills || []).forEach(skill => {
             const tag = document.createElement("span");
             tag.className = "skill-tag";
             tag.textContent = skill;
@@ -129,130 +138,125 @@ function setupProfile(auth, user) {
         selectEl.value = partial ? partial.value : (options[0]?.value || "");
     }
 
-    function openModal() {
-        nameInput.value = nameEl.textContent.trim();
-        setSelectValue(universityInput, universityEl.textContent.trim());
-        setSelectValue(roleInput, roleEl.textContent.trim());
-        aboutInput.value = aboutEl.textContent.trim();
+    function openInlineEditor(field) {
+        const editor = document.getElementById(`inline-editor-${field}`);
+        const errEl = document.getElementById(`inline-err-${field}`);
+        if (!editor) return;
+        if (errEl) errEl.textContent = "";
 
-        setCheckedChips(
-            skillsInput,
-            Array.from(skillsEl.querySelectorAll(".skill-tag")).map(skill =>
-                skill.textContent.trim()
-            )
-        );
+        if (field === "full_name") {
+            document.getElementById("inline-input-full_name").value = currentProfile.full_name || currentProfile.name || "";
+        } else if (field === "university") {
+            setSelectValue(uniSelect, currentProfile.university || "");
+        } else if (field === "role") {
+            setSelectValue(roleSelect, currentProfile.role || "");
+        } else if (field === "about") {
+            document.getElementById("inline-input-about").value = currentProfile.about || "";
+        } else if (field === "skills") {
+            setCheckedChips(skillsGroup, currentProfile.skills || []);
+        } else if (field === "github" || field === "linkedin" || field === "telegram") {
+            document.getElementById(`inline-input-${field}`).value = currentProfile[field] || "";
+        }
 
-
-        githubInput.value = currentProfile.github || "";
-        linkedinInput.value = currentProfile.linkedin || "";
-        telegramInput.value = currentProfile.telegram || "";
-
-
-        previousFocus = document.activeElement;
-        modal.classList.remove("hidden");
-        nameInput.focus();
+        editor.classList.remove("hidden");
+        editor.querySelector("input, select, textarea")?.focus();
     }
 
-    function closeModal() {
-        modal.classList.add("hidden");
-        previousFocus?.focus();
+    function closeInlineEditor(field) {
+        const editor = document.getElementById(`inline-editor-${field}`);
+        const errEl = document.getElementById(`inline-err-${field}`);
+        if (errEl) errEl.textContent = "";
+        editor?.classList.add("hidden");
     }
 
-    renderProfile(currentProfile);
+    async function saveInlineField(field) {
+        const errEl = document.getElementById(`inline-err-${field}`);
+        const saveBtn = document.querySelector(`[data-inline-save="${field}"]`);
+        if (errEl) errEl.textContent = "";
 
-    editBtn.addEventListener("click", openModal);
-    closeBtn.addEventListener("click", closeModal);
-    cancelBtn.addEventListener("click", closeModal);
-
-    modal.addEventListener("click", event => {
-        if (event.target === modal) {
-            closeModal();
-        }
-    });
-
-    document.addEventListener("keydown", event => {
-        if (modal.classList.contains("hidden")) return;
-
-        if (event.key === "Escape") {
-            closeModal();
-        }
-
-        if (event.key === "Tab") {
-            const controls = Array.from(
-                modal.querySelectorAll(
-                    "button, input, textarea, select"
-                )
-            ).filter(el => !el.disabled);
-
-            const first = controls[0];
-            const last = controls[controls.length - 1];
-
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-            }
-        }
-    });
-
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-
-                
-        const profile = {
-            name: nameInput.value.trim(),
-            university: universityInput.value,
-            role: roleInput.value,
-            about: aboutInput.value.trim(),
-            skills: getCheckedChips(skillsInput),
-            github: githubInput.value.trim(),
-            linkedin: linkedinInput.value.trim(),
-            telegram: telegramInput.value.trim()
+        const nextPayload = {
+            full_name: currentProfile.full_name || currentProfile.name,
+            university: currentProfile.university,
+            role: currentProfile.role,
+            about: currentProfile.about || "",
+            skills: [...(currentProfile.skills || [])],
+            github: currentProfile.github || "",
+            linkedin: currentProfile.linkedin || "",
+            telegram: currentProfile.telegram || ""
         };
 
-
-        if (!profile.name || !profile.university || !profile.role) {
-            alert("Please fill in all required fields.");
-            return;
-        }
-
-
-        for (const platform of ["github", "linkedin", "telegram"]) {
-            const value = profile[platform];
-            const url = validSocialUrl(value, platform);
-
-            if (url === null) {
-                alert(`Please enter a valid HTTPS ${platform} profile URL.`);
+        if (field === "full_name") {
+            const val = document.getElementById("inline-input-full_name").value.trim();
+            if (val.length < 2) {
+                if (errEl) errEl.textContent = "Full name must be at least 2 characters.";
                 return;
             }
-
-            profile[platform] = url;
+            nextPayload.full_name = val;
+        } else if (field === "university") {
+            const val = uniSelect.value;
+            if (!val) {
+                if (errEl) errEl.textContent = "Please choose your university.";
+                return;
+            }
+            nextPayload.university = val;
+        } else if (field === "role") {
+            const val = roleSelect.value;
+            if (!val) {
+                if (errEl) errEl.textContent = "Please choose a role.";
+                return;
+            }
+            nextPayload.role = val;
+        } else if (field === "about") {
+            nextPayload.about = document.getElementById("inline-input-about").value.trim();
+        } else if (field === "skills") {
+            nextPayload.skills = getCheckedChips(skillsGroup);
+        } else if (field === "github" || field === "linkedin" || field === "telegram") {
+            const raw = document.getElementById(`inline-input-${field}`).value.trim();
+            const validated = validSocialUrl(raw, field);
+            if (validated === null) {
+                if (errEl) errEl.textContent = `Please enter a valid HTTPS ${field} URL.`;
+                return;
+            }
+            nextPayload[field] = validated;
         }
 
-
-        const submit = form.querySelector('[type="submit"]');
-        if (submit.disabled) return;
-
+        if (saveBtn) saveBtn.disabled = true;
         try {
-            submit.disabled = true;
-            const { name, ...details } = profile;
-            const saved = await auth.updateProfile({ ...details, full_name: name });
+            const saved = await auth.updateProfile(nextPayload);
             currentProfile = { ...saved, name: saved.full_name };
             renderProfile(currentProfile);
+            closeInlineEditor(field);
         } catch (error) {
             if (error.status === 401) {
                 window.location.replace("../auth.html?next=profile/profile.html");
                 return;
             }
-            alert(error.message || "Could not save your profile.");
-            return;
+            if (errEl) errEl.textContent = error.message || "Could not save field.";
         } finally {
-            submit.disabled = false;
+            if (saveBtn) saveBtn.disabled = false;
         }
+    }
 
-        closeModal();
+    renderProfile(currentProfile);
+
+    document.querySelectorAll("[data-inline-field]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const field = btn.getAttribute("data-inline-field");
+            const editor = document.getElementById(`inline-editor-${field}`);
+            if (editor?.classList.contains("hidden")) {
+                openInlineEditor(field);
+            } else {
+                closeInlineEditor(field);
+            }
+        });
+    });
+
+    document.querySelectorAll("[data-inline-cancel]").forEach(btn => {
+        btn.addEventListener("click", () => closeInlineEditor(btn.getAttribute("data-inline-cancel")));
+    });
+
+    document.querySelectorAll("[data-inline-save]").forEach(btn => {
+        btn.addEventListener("click", () => saveInlineField(btn.getAttribute("data-inline-save")));
     });
 }
 
@@ -730,8 +734,23 @@ function setupProfileProjects() {
     const descriptionInput = document.getElementById("project-description");
     const technologiesInput = document.getElementById("project-technologies");
     const universityInput = document.getElementById("project-university");
+    const rolesGroup = document.getElementById("project-roles-group");
     const rolesInput = document.getElementById("project-roles");
     const githubInput = document.getElementById("project-github");
+
+    if (window.UniForgeCatalog) {
+        window.UniForgeCatalog.loadOptions().then(opts => {
+            window.UniForgeCatalog.populateSelect(universityInput, opts.universities, {
+                placeholder: "Select university"
+            });
+            window.UniForgeCatalog.populateChoiceChips(rolesInput, opts.roles, [], {
+                searchPlaceholder: "Search roles..."
+            });
+            window.UniForgeCatalog.populateChoiceChips(technologiesInput, opts.tech_stack, [], {
+                searchPlaceholder: "Search technologies..."
+            });
+        });
+    }
 
     const projectsList = document.getElementById("profile-projects");
     const emptyState = document.getElementById("projects-empty");
@@ -915,23 +934,17 @@ function setupProfileProjects() {
 
             const actions = createElement("div", "project-item-actions");
             const choices = [["accepted", "Accept"], ["rejected", "Decline"]];
-            if (project.my_access_role === "owner") choices.push(["block", "Block"]);
             for (const [status, label] of choices) {
                 const button = createElement("button", "project-action-btn", label);
                 button.type = "button";
                 button.addEventListener("click", async () => {
-                    if (status === "block" && !confirm(`Block ${application.full_name} from this project?`)) return;
                     feedback.textContent = "";
                     for (const control of actions.children) control.disabled = true;
                     try {
-                        if (status === "block") {
-                            await data.listingRequest(`/${project.id}/blocks/${application.user_id}`, { method: "PUT" });
-                        } else {
-                            await data.listingRequest(
-                                `/${project.id}/applications/${application.id}`,
-                                { method: "PATCH", body: { status, expected_created_at: application.created_at } }
-                            );
-                        }
+                        await data.listingRequest(
+                            `/${project.id}/applications/${application.id}`,
+                            { method: "PATCH", body: { status, expected_created_at: application.created_at } }
+                        );
                         entry.remove();
                         updatePendingCount();
                     } catch (error) {
@@ -981,11 +994,13 @@ function setupProfileProjects() {
 
     function openEditModal(project) {
         editingProject = project;
+        const isProject = project.type === "project";
 
         nameInput.value = project.title;
         descriptionInput.value = project.desc || "";
         universityInput.value = project.uni || "";
-        setCheckedChips(rolesInput, project.roles || []);
+        if (rolesGroup) rolesGroup.style.display = isProject ? "none" : "";
+        setCheckedChips(rolesInput, isProject ? [] : (project.roles || []));
         setCheckedChips(technologiesInput, project.tech || []);
         githubInput.value = project.github || "";
 
@@ -1021,8 +1036,9 @@ function setupProfileProjects() {
     form.addEventListener("submit", async event => {
         event.preventDefault();
 
+        const isProject = editingProject?.type === "project";
         const uni = universityInput.value;
-        const roles = getCheckedChips(rolesInput);
+        const roles = isProject ? [] : getCheckedChips(rolesInput);
         const title = nameInput.value.trim();
         const desc = descriptionInput.value.trim();
         const tech = getCheckedChips(technologiesInput);
@@ -1036,8 +1052,12 @@ function setupProfileProjects() {
             return;
         }
 
-        if (roles.length === 0 || tech.length === 0) {
-            alert("Please select at least one role and one technology.");
+        if (tech.length === 0 || (!isProject && roles.length === 0)) {
+            alert(
+                isProject
+                    ? "Please select at least one technology."
+                    : "Please select at least one role and one technology."
+            );
             return;
         }
 

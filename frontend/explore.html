@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Explore Projects &amp; Hackathons — UniForge</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="explore.css">
+  <link rel="stylesheet" href="style.css?v=20261207b">
+  <link rel="stylesheet" href="explore.css?v=20261207b">
 </head>
 <body class="explore-body">
   <!-- Navigation Bar -->
@@ -25,7 +25,6 @@
         <a href="explore.html" class="nav-link nav-link-active">Explore</a>
         <a href="explore.html?type=project" class="nav-link">Projects</a>
         <a href="explore.html?type=hackathon" class="nav-link">Hackathons</a>
-        <a href="auth.html" class="nav-link" data-auth-link data-auth-logged-out="Sign In">Sign In</a>
       </div>
 
       <div class="nav-actions">
@@ -58,7 +57,6 @@
       <a href="explore.html" class="mobile-link">Explore</a>
       <a href="explore.html?type=project" class="mobile-link">Projects</a>
       <a href="explore.html?type=hackathon" class="mobile-link">Hackathons</a>
-      <a href="auth.html" class="mobile-link" data-auth-link data-auth-logged-out="Sign In">Sign In</a>
       <button class="btn btn-dark mobile-cta-btn" id="mobile-btn-new-listing">
         + New Listing
       </button>
@@ -286,7 +284,7 @@
             <option value="AITU">AITU</option>
           </select>
         </div>
-        <div class="form-group">
+        <div class="form-group" id="create-roles-group">
           <span class="form-label">Roles Needed</span>
           <div class="choice-chips" id="new-roles" role="group" aria-label="Roles Needed">
             <label class="choice-chip"><input type="checkbox" value="Frontend"><span>Frontend</span></label>
@@ -323,11 +321,17 @@
         <!-- GitHub URL (Projects only) -->
         <div class="form-group" id="create-github-group">
             <label for="new-github">GitHub URL</label>
-            <input
-                type="url"
-                id="new-github"
-                class="form-input"
-                placeholder="https://github.com/username/repository">
+            <div class="github-extract-row">
+              <input
+                  type="url"
+                  id="new-github"
+                  class="form-input"
+                  placeholder="https://github.com/username/repository">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-detect-tech">
+                Auto-Detect Tech Stack
+              </button>
+            </div>
+            <p class="form-hint" id="github-extract-status" role="status"></p>
         </div>
 
         <p id="create-error" role="alert"></p>
@@ -343,11 +347,13 @@
   <div class="toast-container" id="toast-container"></div>
 
   <!-- JavaScript -->
-  <script src="auth-client.js"></script>
-  <script src="data.js"></script>
-  <script src="explore.js"></script>
+  <script src="auth-client.js?v=20261207b"></script>
+  <script src="catalog-ui.js?v=20261207b"></script>
+  <script src="theme.js?v=20261207b"></script>
+  <script src="data.js?v=20261207b"></script>
+  <script src="explore.js?v=20261207b"></script>
 
-  <script src="avatar-sync.js"></script>
+  <script src="avatar-sync.js?v=20261207b"></script>
 </body>
 </html>
 

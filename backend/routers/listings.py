@@ -1,34 +1,52 @@
 """Listings CRUD, likes, and contribution/team-join endpoints."""
 
 import json
+import re
+from pathlib import Path
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import desc, func, insert, literal, select, update
 from sqlalchemy.engine import Connection
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
+from backend.catalog_sync import sync_listing_relations
+from backend.config import UPLOADS_DIR
 from backend.database import get_db
 from backend.models import (
-    ApplicationHistory, ContributionRequest, Listing, ListingBlock, ListingLike,
-    ListingMembership, ListingMessage, User, utcnow,
+    ApplicationHistory,
+    ContributionRequest,
+    Listing,
+    ListingLike,
+    ListingMembership,
+    ListingMessage,
+    ListingTitleHistory,
+    MessageAttachment,
+    User,
+    utcnow,
 )
 from backend.schemas import (
     ApplicationReview,
-    BlockedStudent,
     ContributionCreate,
     ContributionResponse,
+    GitHubExtractRequest,
+    GitHubExtractResponse,
     LikeToggleResponse,
     ListingCreate,
     ListingMember,
     ListingResponse,
+    ListingTitleHistoryEntry,
     ListingUpdate,
     MembershipRoleUpdate,
+    MessageAttachmentResponse,
     MessageCreate,
     MessageResponse,
     MyApplication,
     OwnerApplication,
 )
 from backend.security import get_current_user, get_optional_current_user
+from backend.services.chat_crypto import decrypt_bytes, decrypt_text, encrypt_bytes, encrypt_text
+from backend.services.github_analyzer import extract_tech_from_github
 
 router = APIRouter(prefix="/api/listings", tags=["Listings"])
 
@@ -79,18 +97,6 @@ def _listing_for_change(db: Session, listing_id: int) -> Listing:
     return db.get(Listing, listing_id)
 
 
-def _visible_to(user_id: int):
-    return ~select(ListingBlock.user_id).where(
-        ListingBlock.listing_id == Listing.id,
-        ListingBlock.user_id == user_id,
-    ).exists()
-
-
-def _require_visible(db: Session, listing_id: int, user_id: int) -> None:
-    if db.get(ListingBlock, (listing_id, user_id)) is not None:
-        raise HTTPException(status_code=404, detail="Listing not found.")
-
-
 def _can_apply(access: str | None, application_status: str | None) -> bool:
     return access is None and application_status not in {"sent", "pending"}
 
@@ -100,14 +106,32 @@ def _serialize_listing(
     db: Session,
     current_user: User | None = None,
 ) -> ListingResponse:
-    try:
-        roles = json.loads(listing.roles_json or "[]")
-    except json.JSONDecodeError:
-        roles = []
-    try:
-        tech = json.loads(listing.tech_json or "[]")
-    except json.JSONDecodeError:
-        tech = []
+    if listing.type == "project":
+        roles: list[str] = []
+    elif listing.role_items:
+        roles = [r.name for r in listing.role_items]
+    else:
+        try:
+            roles = json.loads(listing.roles_json or "[]")
+        except json.JSONDecodeError:
+            roles = []
+
+    if listing.technology_items:
+        tech = [t.name for t in listing.technology_items]
+    else:
+        try:
+            tech = json.loads(listing.tech_json or "[]")
+        except json.JSONDecodeError:
+            tech = []
+
+    previous_titles = [
+        ListingTitleHistoryEntry(
+            previous_title=entry.previous_title,
+            new_title=entry.new_title,
+            changed_at=entry.changed_at,
+        )
+        for entry in listing.title_history
+    ]
 
     liked_by_me = False
     application_status = None
@@ -170,6 +194,7 @@ def _serialize_listing(
             and (listing.team_max is None or member_count < listing.team_max)
         ),
         pending_application_count=pending_count,
+        previous_titles=previous_titles,
         created_at=listing.created_at,
     )
 
@@ -190,9 +215,6 @@ def list_listings(
         stmt = stmt.where(Listing.type == type)
     if uni:
         stmt = stmt.where(Listing.uni == uni)
-
-    if current_user is not None:
-        stmt = stmt.where(_visible_to(current_user.id))
 
     rows = db.scalars(stmt).all()
     results = [_serialize_listing(row, db, current_user) for row in rows]
@@ -239,7 +261,6 @@ def list_joined_listings(
         .where(
             ListingMembership.user_id == current_user.id,
             ListingMembership.state == "active",
-            _visible_to(current_user.id),
         )
         .order_by(desc(Listing.created_at), desc(Listing.id))
     ).all()
@@ -259,7 +280,7 @@ def list_my_applications(
             (ListingMembership.listing_id == ContributionRequest.listing_id)
             & (ListingMembership.user_id == ContributionRequest.user_id),
         )
-        .where(ContributionRequest.user_id == current_user.id, _visible_to(current_user.id))
+        .where(ContributionRequest.user_id == current_user.id)
     )
     current = [
         MyApplication(
@@ -272,7 +293,7 @@ def list_my_applications(
     archived = db.execute(
         select(ApplicationHistory, Listing.title)
         .join(Listing, Listing.id == ApplicationHistory.listing_id)
-        .where(ApplicationHistory.user_id == current_user.id, _visible_to(current_user.id))
+        .where(ApplicationHistory.user_id == current_user.id)
     )
     for request, title in archived:
         current.append(MyApplication(
@@ -282,6 +303,16 @@ def list_my_applications(
             archived=True,
         ))
     return sorted(current, key=lambda item: item.created_at, reverse=True)
+
+
+@router.post("/extract-tech", response_model=GitHubExtractResponse)
+def extract_github_tech(
+    payload: GitHubExtractRequest,
+    _current_user: User = Depends(get_current_user),
+):
+    """Detect technologies from a public GitHub repository URL."""
+    detected, message = extract_tech_from_github(payload.github)
+    return GitHubExtractResponse(tech=detected, message=message)
 
 
 @router.get("/{listing_id}", response_model=ListingResponse)
@@ -294,8 +325,6 @@ def get_listing(
     listing = db.get(Listing, listing_id)
     if not listing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found.")
-    if current_user is not None:
-        _require_visible(db, listing_id, current_user.id)
     result = _serialize_listing(listing, db, current_user)
     active = db.scalars(
         select(ListingMembership)
@@ -326,6 +355,18 @@ def create_listing(
 ):
     """Create a new project, hackathon, or competition listing."""
     is_project = payload.type == "project"
+    roles = [] if is_project else payload.roles
+    tech = list(payload.tech)
+    if is_project and payload.github:
+        detected, extract_msg = extract_tech_from_github(payload.github)
+        for item in detected:
+            if item not in tech:
+                tech.append(item)
+        if not tech:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=extract_msg or "Select at least one technology.",
+            )
     default_max = 3 if payload.type == "competition" else 4
     listing = Listing(
         owner_id=current_user.id,
@@ -334,14 +375,15 @@ def create_listing(
         desc=payload.desc.strip(),
         overview=(payload.overview or payload.desc).strip(),
         uni=payload.uni,
-        roles_json=json.dumps(payload.roles),
-        tech_json=json.dumps(payload.tech),
+        roles_json=json.dumps(roles),
+        tech_json=json.dumps(tech),
         github=payload.github if is_project else "",
         contributors_count=1,
         team_current=None if is_project else 1,
         team_max=None if is_project else (payload.team_max or default_max),
         likes_count=0,
     )
+    sync_listing_relations(db, listing, roles=roles, tech=tech)
     db.add(listing)
     db.commit()
     db.refresh(listing)
@@ -366,7 +408,17 @@ def update_listing(
         )
 
     if payload.title is not None:
-        listing.title = payload.title.strip()
+        new_title = payload.title.strip()
+        if new_title and new_title != listing.title:
+            db.add(
+                ListingTitleHistory(
+                    listing_id=listing.id,
+                    previous_title=listing.title,
+                    new_title=new_title,
+                    changed_by_id=current_user.id,
+                )
+            )
+            listing.title = new_title
     if payload.desc is not None:
         listing.desc = payload.desc.strip()
     if payload.overview is not None:
@@ -374,12 +426,37 @@ def update_listing(
     if payload.uni is not None:
         listing.uni = payload.uni
     if payload.roles is not None:
-        listing.roles_json = json.dumps(payload.roles)
+        if listing.type != "project" and len(payload.roles) == 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Select at least one role for hackathons and competitions.",
+            )
+        listing.roles_json = json.dumps([] if listing.type == "project" else payload.roles)
     if payload.tech is not None:
         listing.tech_json = json.dumps(payload.tech)
+    updated_tech = payload.tech
     if payload.github is not None and listing.type == "project":
         listing.github = payload.github
+        if payload.github and payload.tech is None:
+            detected, _msg = extract_tech_from_github(payload.github)
+            if detected:
+                try:
+                    existing_tech = json.loads(listing.tech_json or "[]")
+                except json.JSONDecodeError:
+                    existing_tech = []
+                merged = list(existing_tech)
+                for item in detected:
+                    if item not in merged:
+                        merged.append(item)
+                listing.tech_json = json.dumps(merged)
+                updated_tech = merged
 
+    sync_listing_relations(
+        db,
+        listing,
+        roles=[] if listing.type == "project" else payload.roles,
+        tech=updated_tech,
+    )
     db.add(listing)
     db.commit()
     db.refresh(listing)
@@ -413,7 +490,6 @@ def toggle_like(
 ):
     """Toggle a like on a project listing."""
     listing = _listing_for_change(db, listing_id)
-    _require_visible(db, listing_id, current_user.id)
     if listing.type != "project":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -454,7 +530,6 @@ def send_contribution_invite(
 ):
     """Send an application when the listing has an open place."""
     listing = _listing_for_change(db, listing_id)
-    _require_visible(db, listing_id, current_user.id)
     if listing.owner_id == current_user.id:
         raise HTTPException(status_code=403, detail="You cannot apply to your own listing.")
 
@@ -476,7 +551,7 @@ def send_contribution_invite(
 
     role = payload.role.strip()
     offered_roles = json.loads(listing.roles_json or "[]")
-    if role and role not in offered_roles:
+    if role and offered_roles and role not in offered_roles:
         raise HTTPException(status_code=422, detail="Choose a role offered by this listing.")
 
     if existing is None:
@@ -539,7 +614,6 @@ def list_applications(
     listing = db.get(Listing, listing_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found.")
-    _require_visible(db, listing_id, current_user.id)
     membership = db.get(ListingMembership, (listing_id, current_user.id))
     if _active_access(listing, current_user.id, membership) not in {"owner", "admin"}:
         raise HTTPException(status_code=403, detail="Only the owner or an admin can view applications.")
@@ -565,7 +639,6 @@ def review_application(
     db: Session = Depends(get_db),
 ):
     listing = _listing_for_change(db, listing_id)
-    _require_visible(db, listing_id, current_user.id)
     membership = db.get(ListingMembership, (listing_id, current_user.id))
     if _active_access(listing, current_user.id, membership) not in {"owner", "admin"}:
         raise HTTPException(status_code=403, detail="Only the owner or an admin can review applications.")
@@ -573,7 +646,6 @@ def review_application(
     request = db.get(ContributionRequest, request_id)
     if request is None or request.listing_id != listing_id:
         raise HTTPException(status_code=404, detail="Application not found.")
-    _require_visible(db, listing_id, request.user_id)
     if payload.expected_created_at is not None and (
         payload.expected_created_at.replace(tzinfo=None) != request.created_at.replace(tzinfo=None)
     ):
@@ -610,7 +682,6 @@ def update_membership_role(
     db: Session = Depends(get_db),
 ):
     listing = _listing_for_change(db, listing_id)
-    _require_visible(db, listing_id, current_user.id)
     if listing.owner_id != current_user.id or listing.owner_id == user_id:
         raise HTTPException(status_code=403, detail="Only the owner can change another member's access role.")
     member = db.get(ListingMembership, (listing_id, user_id))
@@ -628,7 +699,6 @@ def remove_membership(
     db: Session = Depends(get_db),
 ):
     listing = _listing_for_change(db, listing_id)
-    _require_visible(db, listing_id, current_user.id)
     if user_id == listing.owner_id:
         raise HTTPException(status_code=403, detail="The owner cannot leave or be removed.")
     member = db.get(ListingMembership, (listing_id, user_id))
@@ -646,83 +716,90 @@ def remove_membership(
     db.commit()
 
 
-def _require_owner(listing: Listing, user: User) -> None:
-    if listing.owner_id != user.id:
-        raise HTTPException(status_code=403, detail="Only the owner can manage project blocks.")
+CHAT_SUBDIR = "chat"
+MAX_CHAT_ATTACHMENT_BYTES = 15 * 1024 * 1024
+MAX_CHAT_FILES_PER_MESSAGE = 5
+
+ALLOWED_CHAT_EXTENSIONS: dict[str, tuple[str, str]] = {
+    ".png": ("image", "image/png"),
+    ".jpg": ("image", "image/jpeg"),
+    ".jpeg": ("image", "image/jpeg"),
+    ".webp": ("image", "image/webp"),
+    ".gif": ("image", "image/gif"),
+    ".mp4": ("video", "video/mp4"),
+    ".webm": ("video", "video/webm"),
+    ".ogv": ("video", "video/ogg"),
+    ".mov": ("video", "video/quicktime"),
+    ".mp3": ("audio", "audio/mpeg"),
+    ".wav": ("audio", "audio/wav"),
+    ".ogg": ("audio", "audio/ogg"),
+    ".m4a": ("audio", "audio/mp4"),
+    ".weba": ("audio", "audio/webm"),
+    ".pdf": ("file", "application/pdf"),
+    ".txt": ("file", "text/plain"),
+    ".md": ("file", "text/markdown"),
+    ".zip": ("file", "application/zip"),
+    ".csv": ("file", "text/csv"),
+    ".json": ("file", "application/json"),
+    ".doc": ("file", "application/msword"),
+    ".docx": ("file", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ".pptx": ("file", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+}
 
 
-@router.get("/{listing_id}/blocks", response_model=list[BlockedStudent])
-def list_blocks(
-    listing_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    listing = db.get(Listing, listing_id)
-    if listing is None:
-        raise HTTPException(status_code=404, detail="Listing not found.")
-    _require_visible(db, listing_id, current_user.id)
-    _require_owner(listing, current_user)
-    rows = db.scalars(
-        select(ListingBlock).options(joinedload(ListingBlock.user))
-        .where(ListingBlock.listing_id == listing_id).order_by(ListingBlock.user_id)
+def _classify_attachment(upload: UploadFile) -> tuple[str, str, str]:
+    raw_name = Path(upload.filename or "attachment").name
+    clean_name = re.sub(r'[^A-Za-z0-9._ -]+', "_", raw_name).strip() or "attachment"
+    ext = Path(clean_name).suffix.lower()
+    ctype = (upload.content_type or "").split(";", 1)[0].strip().lower()
+
+    if ext in ALLOWED_CHAT_EXTENSIONS:
+        kind, default_mime = ALLOWED_CHAT_EXTENSIONS[ext]
+        if ext == ".webm" and (ctype.startswith("audio/") or clean_name.lower().startswith("voice-")):
+            return clean_name, "audio", "audio/webm"
+        return clean_name, kind, (ctype or default_mime)
+
+    if ctype.startswith("image/"):
+        return clean_name, "image", ctype
+    if ctype.startswith("video/"):
+        return clean_name, "video", ctype
+    if ctype.startswith("audio/"):
+        return clean_name, "audio", ctype
+
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=f"Unsupported attachment file type: {clean_name}",
     )
-    return [BlockedStudent(user_id=row.user_id, full_name=row.user.full_name) for row in rows]
-
-
-@router.put("/{listing_id}/blocks/{user_id}", status_code=204)
-def block_student(
-    listing_id: int,
-    user_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    listing = _listing_for_change(db, listing_id)
-    _require_visible(db, listing_id, current_user.id)
-    _require_owner(listing, current_user)
-    if user_id == current_user.id:
-        raise HTTPException(status_code=403, detail="The owner cannot be blocked.")
-    if db.get(User, user_id) is None:
-        raise HTTPException(status_code=404, detail="Student not found.")
-    if db.get(ListingBlock, (listing_id, user_id)) is None:
-        db.add(ListingBlock(listing_id=listing_id, user_id=user_id))
-    member = db.get(ListingMembership, (listing_id, user_id))
-    if member is not None and member.state == "active":
-        member.state = "removed"
-    request = db.scalar(select(ContributionRequest).where(
-        ContributionRequest.listing_id == listing_id, ContributionRequest.user_id == user_id,
-    ))
-    if request is not None and request.status in {"sent", "pending"}:
-        request.status = "rejected"
-    db.commit()
-
-
-@router.delete("/{listing_id}/blocks/{user_id}", status_code=204)
-def unblock_student(
-    listing_id: int,
-    user_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    listing = _listing_for_change(db, listing_id)
-    _require_visible(db, listing_id, current_user.id)
-    _require_owner(listing, current_user)
-    block = db.get(ListingBlock, (listing_id, user_id))
-    if block is not None:
-        db.delete(block)
-    db.commit()
 
 
 def _require_chat_access(db: Session, listing: Listing, user: User) -> None:
-    _require_visible(db, listing.id, user.id)
     membership = db.get(ListingMembership, (listing.id, user.id))
     if _active_access(listing, user.id, membership) is None:
         raise HTTPException(status_code=403, detail="Only current project members can use this chat.")
 
 
-def _message(row: ListingMessage) -> MessageResponse:
+def _message(row: ListingMessage, listing_id: int) -> MessageResponse:
+    plaintext, is_encrypted = decrypt_text(listing_id, row.body)
+    attachments = [
+        MessageAttachmentResponse(
+            id=att.id,
+            original_name=att.original_name,
+            mime_type=att.mime_type,
+            media_kind=att.media_kind,
+            size_bytes=att.size_bytes,
+            url=f"/api/listings/{listing_id}/attachments/{att.id}",
+        )
+        for att in (row.attachments or [])
+    ]
     return MessageResponse(
-        id=row.id, user_id=row.user_id, full_name=row.user.full_name,
-        body=row.body, created_at=row.created_at,
+        id=row.id,
+        user_id=row.user_id,
+        full_name=row.user.full_name,
+        avatar_url=row.user.avatar_url or "",
+        body=plaintext,
+        encrypted=is_encrypted and all(att.encrypted for att in (row.attachments or [])),
+        attachments=attachments,
+        created_at=row.created_at,
     )
 
 
@@ -742,17 +819,17 @@ def list_messages(
         raise HTTPException(status_code=422, detail="Use either before or after.")
     query = (
         select(ListingMessage)
-        .options(joinedload(ListingMessage.user))
+        .options(joinedload(ListingMessage.user), selectinload(ListingMessage.attachments))
         .where(ListingMessage.listing_id == listing_id)
         .limit(50)
     )
     if after is not None:
         rows = db.scalars(query.where(ListingMessage.id > after).order_by(ListingMessage.id))
-        return [_message(row) for row in rows]
+        return [_message(row, listing_id) for row in rows]
     if before is not None:
         query = query.where(ListingMessage.id < before)
     rows = db.scalars(query.order_by(desc(ListingMessage.id))).all()
-    return [_message(row) for row in reversed(rows)]
+    return [_message(row, listing_id) for row in reversed(rows)]
 
 
 @router.post("/{listing_id}/messages", response_model=MessageResponse, status_code=201)
@@ -764,8 +841,124 @@ def send_message(
 ):
     listing = _listing_for_change(db, listing_id)
     _require_chat_access(db, listing, current_user)
-    row = ListingMessage(listing_id=listing_id, user_id=current_user.id, body=payload.body)
+    encrypted_body = encrypt_text(listing_id, payload.body)
+    row = ListingMessage(listing_id=listing_id, user_id=current_user.id, body=encrypted_body)
     db.add(row)
     db.commit()
     db.refresh(row)
-    return _message(row)
+    return _message(row, listing_id)
+
+
+@router.post("/{listing_id}/messages/upload", response_model=MessageResponse, status_code=201)
+async def send_message_with_attachments(
+    listing_id: int,
+    body: str = Form(default=""),
+    files: list[UploadFile] = File(default=[]),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Send an encrypted chat message with optional text and encrypted image/video/audio/file attachments."""
+    listing = _listing_for_change(db, listing_id)
+    _require_chat_access(db, listing, current_user)
+
+    clean_body = body.strip()
+    if len(clean_body) > 2000:
+        raise HTTPException(status_code=422, detail="Message must be at most 2000 characters.")
+    if not clean_body and not files:
+        raise HTTPException(status_code=422, detail="Enter a message or attach a file.")
+    if len(files) > MAX_CHAT_FILES_PER_MESSAGE:
+        raise HTTPException(
+            status_code=422,
+            detail=f"You can upload at most {MAX_CHAT_FILES_PER_MESSAGE} files per message.",
+        )
+
+    chat_dir = (UPLOADS_DIR / CHAT_SUBDIR).resolve()
+    chat_dir.mkdir(parents=True, exist_ok=True)
+
+    prepared_files: list[tuple[str, str, str, str, int, bytes]] = []
+    for upload in files:
+        clean_name, media_kind, mime_type = _classify_attachment(upload)
+        raw = await upload.read(MAX_CHAT_ATTACHMENT_BYTES + 1)
+        if not raw:
+            raise HTTPException(status_code=400, detail=f"Attachment {clean_name} is empty.")
+        if len(raw) > MAX_CHAT_ATTACHMENT_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"{clean_name} exceeds the 15 MB limit.",
+            )
+        encrypted_blob = encrypt_bytes(listing_id, raw)
+        stored_name = f"{uuid4().hex}.enc"
+        prepared_files.append((clean_name, stored_name, mime_type, media_kind, len(raw), encrypted_blob))
+
+    encrypted_body = encrypt_text(listing_id, clean_body) if clean_body else ""
+    row = ListingMessage(listing_id=listing_id, user_id=current_user.id, body=encrypted_body)
+    db.add(row)
+    db.flush()
+
+    saved_paths: list[Path] = []
+    try:
+        for clean_name, stored_name, mime_type, media_kind, size_bytes, encrypted_blob in prepared_files:
+            target_path = (chat_dir / stored_name).resolve()
+            if target_path.parent != chat_dir:
+                raise HTTPException(status_code=400, detail="Invalid storage path.")
+            target_path.write_bytes(encrypted_blob)
+            saved_paths.append(target_path)
+            db.add(
+                MessageAttachment(
+                    message_id=row.id,
+                    listing_id=listing_id,
+                    original_name=clean_name,
+                    stored_name=stored_name,
+                    mime_type=mime_type,
+                    media_kind=media_kind,
+                    size_bytes=size_bytes,
+                    encrypted=True,
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        for path in saved_paths:
+            path.unlink(missing_ok=True)
+        raise
+
+    db.refresh(row)
+    return _message(row, listing_id)
+
+
+@router.get("/{listing_id}/attachments/{attachment_id}")
+def download_chat_attachment(
+    listing_id: int,
+    attachment_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Decrypt and stream a chat media or file attachment to active listing members."""
+    listing = db.get(Listing, listing_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="Listing not found.")
+    _require_chat_access(db, listing, current_user)
+
+    att = db.get(MessageAttachment, attachment_id)
+    if att is None or att.listing_id != listing_id:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+
+    chat_dir = (UPLOADS_DIR / CHAT_SUBDIR).resolve()
+    target_path = (chat_dir / Path(att.stored_name).name).resolve()
+    if target_path.parent != chat_dir or not target_path.is_file():
+        raise HTTPException(status_code=404, detail="Attachment file is missing.")
+
+    raw = target_path.read_bytes()
+    if att.encrypted:
+        raw = decrypt_bytes(listing_id, raw)
+
+    disposition = "inline" if att.media_kind in {"image", "video", "audio"} else "attachment"
+    safe_name = re.sub(r'[^A-Za-z0-9._ -]+', "_", att.original_name)
+    return Response(
+        content=raw,
+        media_type=att.mime_type,
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{safe_name}"',
+            "Cache-Control": "private, max-age=3600",
+        },
+    )

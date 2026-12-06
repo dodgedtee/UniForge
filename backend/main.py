@@ -2,34 +2,22 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect, text
 
+from backend.catalog_sync import seed_and_migrate_schema
 from backend.config import FRONTEND_DIR, UPLOADS_DIR
-from backend.database import Base, engine
+from backend.database import engine
 from backend.routers import auth, listings
-
-
-def _ensure_user_avatar_column(connection) -> None:
-    inspector = inspect(connection)
-    if "users" not in inspector.get_table_names():
-        return
-    columns = {col["name"] for col in inspector.get_columns("users")}
-    if "avatar_url" not in columns:
-        connection.execute(
-            text("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NOT NULL DEFAULT ''")
-        )
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    Base.metadata.create_all(bind=engine)
+    seed_and_migrate_schema(engine)
     with engine.begin() as connection:
-        _ensure_user_avatar_column(connection)
         listings.backfill_memberships(connection)
     yield
 
@@ -57,6 +45,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_frontend_cache_control(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path.lower()
+    if path == "/" or path.endswith((".html", ".css", ".js")):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
 
 app.include_router(auth.router)
 app.include_router(listings.router)

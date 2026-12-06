@@ -8,11 +8,15 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.catalog_sync import sync_user_relations
 from backend.config import (
     ALLOWED_ROLES,
     ALLOWED_TECH_STACK,
     ALLOWED_UNIVERSITIES,
+    KAZAKHSTAN_UNIVERSITIES,
     MAX_AVATAR_BYTES,
+    TECH_STACK_CATEGORIES,
+    UNIVERSITY_THEME_MAP,
     UPLOADS_DIR,
 )
 from backend.database import get_db
@@ -64,8 +68,20 @@ def get_auth_options():
     """Return static platform options for universities, roles, and tech stack."""
     return {
         "universities": list(ALLOWED_UNIVERSITIES),
+        "university_details": [
+            {
+                "name": u["name"],
+                "short_name": u["short_name"],
+                "city": u["city"],
+                "domains": list(u["domains"]),
+                "theme": u["theme"],
+            }
+            for u in KAZAKHSTAN_UNIVERSITIES
+        ],
+        "university_themes": UNIVERSITY_THEME_MAP,
         "roles": list(ALLOWED_ROLES),
         "tech_stack": list(ALLOWED_TECH_STACK),
+        "tech_categories": {k: list(v) for k, v in TECH_STACK_CATEGORIES.items()},
     }
 
 
@@ -88,6 +104,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         about="",
         skills_json=json.dumps(payload.skills),
     )
+    sync_user_relations(db, user, payload.skills)
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -132,6 +149,7 @@ def update_me(
     current_user.github = payload.github
     current_user.linkedin = payload.linkedin
     current_user.telegram = payload.telegram
+    sync_user_relations(db, current_user, payload.skills)
 
     db.add(current_user)
     db.commit()

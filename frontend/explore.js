@@ -202,9 +202,9 @@ function buildCardHTML(item) {
   const likesCount = getLikesCount(item, state.likedIds);
   const createdText = item.createdText || item.updatedText || "Recently";
 
-  const roleTags = item.roles
-    .map(r => `<span class="hf-tag hf-tag-role">${escapeHTML(r)}</span>`)
-    .join("");
+  const roleTags = isTeamListing(item) && Array.isArray(item.roles)
+    ? item.roles.map(r => `<span class="hf-tag hf-tag-role">${escapeHTML(r)}</span>`).join("")
+    : "";
 
   const techTags = item.tech
     .map(t => `<span class="hf-tag">${escapeHTML(t)}</span>`)
@@ -369,25 +369,74 @@ function resetAllFilters() {
   renderCatalog();
 }
 
+function toggleFilterChipValue(group, val) {
+  if (group === "type") {
+    state.type = val;
+  } else {
+    const targetSet =
+      group === "role" ? state.roles : group === "tech" ? state.tech : state.uni;
+    if (targetSet.has(val)) targetSet.delete(val);
+    else targetSet.add(val);
+  }
+  state.currentPage = 1;
+  syncSidebarChips();
+  renderCatalog();
+}
+
+function setupCatalogOptions() {
+  if (!window.UniForgeCatalog) return;
+  window.UniForgeCatalog.loadOptions().then(opts => {
+    window.UniForgeCatalog.populateFilterChips(
+      document.getElementById("filter-roles"),
+      "role",
+      opts.roles,
+      state.roles,
+      toggleFilterChipValue,
+      { searchPlaceholder: "Search roles..." }
+    );
+    window.UniForgeCatalog.populateFilterChips(
+      document.getElementById("filter-tech"),
+      "tech",
+      opts.tech_stack,
+      state.tech,
+      toggleFilterChipValue,
+      { searchPlaceholder: "Search technologies..." }
+    );
+    window.UniForgeCatalog.populateFilterChips(
+      document.getElementById("filter-uni"),
+      "uni",
+      opts.universities,
+      state.uni,
+      toggleFilterChipValue,
+      { searchPlaceholder: "Search KZ universities...", universityDetails: opts.university_details }
+    );
+    window.UniForgeCatalog.populateSelect(
+      document.getElementById("new-uni"),
+      opts.universities,
+      { placeholder: "Select university" }
+    );
+    window.UniForgeCatalog.populateChoiceChips(
+      document.getElementById("new-roles"),
+      opts.roles,
+      [],
+      { searchPlaceholder: "Search roles..." }
+    );
+    window.UniForgeCatalog.populateChoiceChips(
+      document.getElementById("new-tech"),
+      opts.tech_stack,
+      [],
+      { searchPlaceholder: "Search technologies..." }
+    );
+    syncSidebarChips();
+  });
+}
+
 function setupFiltersAndSearch() {
-  // Sidebar chip clicks
-  document.querySelectorAll(".filter-chip").forEach(chip => {
+  // Static type filter chips (role, tech, uni are wired dynamically via catalog-ui.js)
+  document.querySelectorAll('.filter-chip[data-filter="type"]').forEach(chip => {
     chip.addEventListener("click", () => {
-      const group = chip.getAttribute("data-filter");
       const val = chip.getAttribute("data-value");
-
-      if (group === "type") {
-        state.type = val;
-      } else {
-        const targetSet =
-          group === "role" ? state.roles : group === "tech" ? state.tech : state.uni;
-        if (targetSet.has(val)) targetSet.delete(val);
-        else targetSet.add(val);
-      }
-
-      state.currentPage = 1;
-      syncSidebarChips();
-      renderCatalog();
+      toggleFilterChipValue("type", val);
     });
   });
 
@@ -443,15 +492,61 @@ function setupCreateModal() {
 
   const typeSelect = document.getElementById("new-type");
   const githubGroup = document.getElementById("create-github-group");
+  const rolesGroup = document.getElementById("create-roles-group");
+  const githubInputEl = document.getElementById("new-github");
+  const detectTechBtn = document.getElementById("btn-detect-tech");
+  const extractStatusEl = document.getElementById("github-extract-status");
 
   const updateProjectFields = () => {
     const isProject = typeSelect?.value === "project";
     if (githubGroup) {
       githubGroup.style.display = isProject ? "" : "none";
     }
+    if (rolesGroup) {
+      rolesGroup.style.display = isProject ? "none" : "";
+    }
   };
 
   typeSelect?.addEventListener("change", updateProjectFields);
+
+  async function detectTechFromGithub() {
+    const github = githubInputEl?.value.trim() || "";
+    if (!github) {
+      if (extractStatusEl) extractStatusEl.textContent = "Enter a GitHub repository URL first.";
+      return;
+    }
+    if (detectTechBtn) detectTechBtn.disabled = true;
+    if (extractStatusEl) extractStatusEl.textContent = "Inspecting GitHub repository...";
+    try {
+      const result = await listingRequest("/extract-tech", {
+        method: "POST",
+        body: { github }
+      });
+      const detected = new Set(result.tech || []);
+      document.querySelectorAll('#new-tech input[type="checkbox"]').forEach(cb => {
+        if (detected.has(cb.value)) cb.checked = true;
+      });
+      if (extractStatusEl) extractStatusEl.textContent = result.message || "";
+    } catch (error) {
+      if (extractStatusEl) extractStatusEl.textContent = error.message || "Could not analyze repository.";
+    } finally {
+      if (detectTechBtn) detectTechBtn.disabled = false;
+    }
+  }
+
+  detectTechBtn?.addEventListener("click", detectTechFromGithub);
+  githubInputEl?.addEventListener("blur", () => {
+    if (typeSelect?.value === "project" && githubInputEl.value.trim()) {
+      detectTechFromGithub();
+    }
+  });
+  githubInputEl?.addEventListener("paste", () => {
+    window.setTimeout(() => {
+      if (typeSelect?.value === "project" && githubInputEl.value.trim().startsWith("https://github.com/")) {
+        detectTechFromGithub();
+      }
+    }, 120);
+  });
 
   const getCheckedValues = groupId =>
     Array.from(document.querySelectorAll(`#${groupId} input[type="checkbox"]:checked`)).map(
@@ -466,6 +561,7 @@ function setupCreateModal() {
 
     createForm?.reset();
     document.getElementById("create-error").textContent = "";
+    if (extractStatusEl) extractStatusEl.textContent = "";
     updateProjectFields();
     createModal?.classList.remove("hidden");
   };
@@ -480,17 +576,22 @@ function setupCreateModal() {
     const type = document.getElementById("new-type").value;
     const title = document.getElementById("new-title").value.trim();
     const uni = document.getElementById("new-uni").value;
-    const roles = getCheckedValues("new-roles");
+    const isProject = type === "project";
+    const roles = isProject ? [] : getCheckedValues("new-roles");
     const tech = getCheckedValues("new-tech");
     const desc = document.getElementById("new-desc").value.trim();
 
-    if (roles.length === 0 || tech.length === 0) {
+    const githubInput = document.getElementById("new-github");
+    const github = githubInput.value.trim();
+
+    if (!isProject && (roles.length === 0 || tech.length === 0)) {
       showToast("Please select at least one role and one technology.");
       return;
     }
-
-    const githubInput = document.getElementById("new-github");
-    const github = githubInput.value.trim();
+    if (isProject && tech.length === 0 && !github) {
+      showToast("Please select at least one technology or enter a GitHub URL.");
+      return;
+    }
 
     const submit = createForm.querySelector('[type="submit"]');
     const feedback = document.getElementById("create-error");
@@ -547,6 +648,7 @@ function setupFilterDrawer() {
 document.addEventListener("DOMContentLoaded", () => {
   applyInitialUrlFilter();
   setupFiltersAndSearch();
+  setupCatalogOptions();
   setupCreateModal();
   setupMobileNav();
   setupFilterDrawer();
