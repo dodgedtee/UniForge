@@ -878,62 +878,7 @@ function setupProfileProjects() {
                 );
             });
 
-            const actions = createElement(
-                "div",
-                "project-item-actions"
-            );
-
-            if (project.github) {
-                const github = validateGithubUrl(project.github);
-
-                if (github) {
-                    const link = createElement(
-                        "a",
-                        "project-github-link",
-                        "GitHub ↗"
-                    );
-
-                    link.href = github;
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
-
-                    actions.appendChild(link);
-                }
-            }
-
-            const viewBtn = createElement(
-                "a",
-                "project-action-btn",
-                "View"
-            );
-
-            viewBtn.href = titleLink.href;
-
-            const editBtn = createElement(
-                "button",
-                "project-action-btn",
-                "Edit"
-            );
-
-            editBtn.type = "button";
-            editBtn.addEventListener("click", () => {
-                openEditModal(project);
-            });
-
-            const deleteBtn = createElement(
-                "button",
-                "project-action-btn project-delete-btn",
-                "Delete"
-            );
-
-            deleteBtn.type = "button";
-            deleteBtn.addEventListener("click", () => {
-                deleteProject(project);
-            });
-
-            actions.append(viewBtn);
-            if (owned) actions.append(editBtn, deleteBtn);
-            card.append(top, description, techList, actions);
+            card.append(top, description, techList);
 
             if (project.remote && (owned || access === "admin")) {
                 card.append(createApplications(project));

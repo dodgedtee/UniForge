@@ -803,6 +803,10 @@
     margin-bottom: 20px;
 }
 
+.project-tech-list:last-child {
+    margin-bottom: 0;
+}
+
 .project-tech-tag {
     background: white;
     color: var(--blue-700);
