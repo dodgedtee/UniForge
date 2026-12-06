@@ -762,6 +762,14 @@
     border: 1px solid var(--slate-200);
     border-radius: 14px;
     background: var(--slate-50);
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.project-item:hover {
+    border-color: var(--blue-300, #93c5fd);
+    box-shadow: var(--shadow-sm);
+    transform: translateY(-1px);
 }
 
 .project-item-top {

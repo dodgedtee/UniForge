@@ -938,6 +938,15 @@ function setupProfileProjects() {
             if (project.remote && (owned || access === "admin")) {
                 card.append(createApplications(project));
             }
+
+            card.addEventListener("click", event => {
+                if (event.target.closest("a, button, details, summary, input, select, textarea")) {
+                    return;
+                }
+                if (window.getSelection?.().toString()) return;
+                window.location.href = titleLink.href;
+            });
+
             (owned ? projectsList : joinedList).appendChild(card);
         });
     }
