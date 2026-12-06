@@ -17,6 +17,19 @@ services:
       retries: 5
     restart: unless-stopped
 
+  adminer:
+    image: adminer:latest
+    container_name: uniforge-adminer
+    depends_on:
+      postgres:
+        condition:  service_healthy
+
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    restart: unless-stopped
+
   uniforge:
     build:
       context: .
@@ -45,18 +58,5 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  dbeaver:
-    image: dbeaver/cloudbeaver:latest
-    container_name: uniforge-dbeaver
-    depends_on:
-      postgres:
-        condition: service_healthy
-    ports:
-      - "${DBEAVER_PORT:-8978}:8978"
-    volumes:
-      - dbeaver_data:/opt/cloudbeaver/workspace
-    restart: unless-stopped
-
 volumes:
   postgres_data:
-  dbeaver_data:
