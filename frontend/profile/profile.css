@@ -944,3 +944,23 @@
 .my-applications-list a {
     font-weight: 600;
 }
+
+.profile-footer-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--slate-200);
+}
+
+.btn.profile-signout-btn {
+    color: #dc2626;
+    border-color: #fecaca;
+    background-color: #ffffff;
+}
+
+.btn.profile-signout-btn:hover {
+    color: #b91c1c;
+    border-color: #fca5a5;
+    background-color: #fef2f2;
+}
