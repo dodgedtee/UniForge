@@ -935,6 +935,10 @@
     white-space: pre-wrap;
 }
 
+.projects-card > h3 {
+    margin-bottom: 14px;
+}
+
 .joined-projects-title {
     margin-top: 24px;
 }
