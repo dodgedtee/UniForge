@@ -42,8 +42,11 @@ services:
       - "${UNIFORGE_PORT:-8000}:8000"
     environment:
       UNIFORGE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-uniforge}:${POSTGRES_PASSWORD:-uniforge}@postgres:5432/${POSTGRES_DB:-uniforge}"
+      UNIFORGE_UPLOADS_DIR: "/app/uploads"
       UNIFORGE_SECRET_KEY: "${UNIFORGE_SECRET_KEY:-uniforge-dev-secret-change-in-production-7c4d9f1a2b8e5a0c3f6e1d9b}"
       UNIFORGE_TOKEN_EXPIRE_MINUTES: "${UNIFORGE_TOKEN_EXPIRE_MINUTES:-10080}"
+    volumes:
+      - ./backend/uploads:/app/uploads
     healthcheck:
       test:
         [

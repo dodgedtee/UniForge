@@ -304,13 +304,29 @@ function setupProfilePhoto() {
         defaultAvatar.classList.add("hidden");
     }
 
-    try {
-        const saved = localStorage.getItem(avatarKey);
-        if (saved && saved.startsWith("data:image/")) {
-            displayAvatar(saved);
+    function loadSavedAvatar() {
+        const auth = window.UniForgeAuth;
+        const remoteUrl = auth?.resolveAvatarUrl(auth?.getUser()?.avatar_url);
+        if (remoteUrl) {
+            displayAvatar(remoteUrl);
+            return;
         }
-    } catch (error) {
-        console.warn("Avatar loading failed:", error);
+        try {
+            const saved = localStorage.getItem(avatarKey);
+            if (saved && saved.startsWith("data:image/")) {
+                displayAvatar(saved);
+            }
+        } catch (error) {
+            console.warn("Avatar loading failed:", error);
+        }
+    }
+
+    loadSavedAvatar();
+    if (window.UniForgeAuth?.isLoggedIn()) {
+        window.UniForgeAuth.refreshMe().then(user => {
+            const remoteUrl = window.UniForgeAuth.resolveAvatarUrl(user?.avatar_url);
+            if (remoteUrl) displayAvatar(remoteUrl);
+        }).catch(() => {});
     }
 
     // Calculate image size to cover the circular crop
@@ -586,7 +602,7 @@ function setupProfilePhoto() {
     resetBtn.addEventListener("click", resetCrop);
 
     // Save exact circular crop
-    saveBtn.addEventListener("click", () => {
+    saveBtn.addEventListener("click", async () => {
         if (!image) return;
 
         const output = document.createElement("canvas");
@@ -611,18 +627,49 @@ function setupProfilePhoto() {
             height * scale
         );
 
-        const result = output.toDataURL("image/png");
+        const canvasToBlob = canvasEl =>
+            new Promise(resolve => {
+                canvasEl.toBlob(
+                    blob => {
+                        if (blob) {
+                            resolve({ blob, filename: "avatar.webp" });
+                            return;
+                        }
+                        canvasEl.toBlob(
+                            pngBlob => resolve({ blob: pngBlob, filename: "avatar.png" }),
+                            "image/png"
+                        );
+                    },
+                    "image/webp",
+                    0.88
+                );
+            });
 
+        saveBtn.disabled = true;
         try {
-            // Save source first, then the cropped avatar
-            localStorage.setItem(sourceKey, originalSource);
-            localStorage.setItem(avatarKey, result);
-
-            displayAvatar(result);
+            if (window.UniForgeAuth?.isLoggedIn()) {
+                const { blob, filename } = await canvasToBlob(output);
+                if (!blob) throw new Error("Could not encode cropped image.");
+                const updatedUser = await window.UniForgeAuth.uploadAvatar(blob, filename);
+                const resolved = window.UniForgeAuth.resolveAvatarUrl(updatedUser?.avatar_url);
+                if (resolved) displayAvatar(resolved);
+                try {
+                    localStorage.setItem(sourceKey, originalSource);
+                } catch {
+                    // Ignore optional local source cache failure
+                }
+            } else {
+                const result = output.toDataURL("image/png");
+                localStorage.setItem(sourceKey, originalSource);
+                localStorage.setItem(avatarKey, result);
+                displayAvatar(result);
+            }
             closeModal();
         } catch (error) {
             console.warn("Saving failed:", error);
-            alert("Not enough browser storage to save photo.");
+            alert(error.message || "Could not save profile photo.");
+        } finally {
+            saveBtn.disabled = false;
         }
     });
 

@@ -160,6 +160,51 @@
     return user;
   }
 
+  function resolveAvatarUrl(avatarUrl) {
+    if (!avatarUrl || typeof avatarUrl !== "string") return "";
+    if (/^data:image\/(?:png|jpeg|webp);base64,/.test(avatarUrl)) return avatarUrl;
+    if (/^https?:\/\//i.test(avatarUrl)) return avatarUrl;
+    if (avatarUrl.startsWith("/uploads/")) return `${API_BASE}${avatarUrl}`;
+    return "";
+  }
+
+  async function uploadAvatar(blob, filename = "avatar.webp") {
+    const token = getToken();
+    if (!token) throw new Error("Sign in to save your profile photo.");
+
+    const formData = new FormData();
+    formData.append("file", blob, filename);
+
+    let response;
+    try {
+      response = await fetch(`${API_BASE}/api/auth/me/avatar`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: formData
+      });
+    } catch {
+      throw new Error(`Cannot reach UniForge API at ${API_BASE}.`);
+    }
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      if (response.status === 401) clearSession();
+      throw new Error(extractErrorMessage(payload, `Upload failed (${response.status})`));
+    }
+
+    setSession(token, payload);
+    return payload;
+  }
+
   async function logout() {
     if (getToken()) {
       try {
@@ -213,6 +258,8 @@
     login,
     refreshMe,
     updateProfile,
+    uploadAvatar,
+    resolveAvatarUrl,
     logout
   };
 

@@ -1,12 +1,20 @@
 """Authentication and student profile endpoints."""
 
 import json
+from pathlib import Path
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.config import ALLOWED_ROLES, ALLOWED_TECH_STACK, ALLOWED_UNIVERSITIES
+from backend.config import (
+    ALLOWED_ROLES,
+    ALLOWED_TECH_STACK,
+    ALLOWED_UNIVERSITIES,
+    MAX_AVATAR_BYTES,
+    UPLOADS_DIR,
+)
 from backend.database import get_db
 from backend.models import User
 from backend.schemas import (
@@ -24,6 +32,31 @@ from backend.security import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+AVATAR_SUBDIR = "avatars"
+AVATAR_URL_PREFIX = f"/uploads/{AVATAR_SUBDIR}/"
+
+
+def _detect_image_extension(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def _delete_avatar_file(avatar_url: str) -> None:
+    if not avatar_url or not avatar_url.startswith(AVATAR_URL_PREFIX):
+        return
+    filename = Path(avatar_url.removeprefix(AVATAR_URL_PREFIX)).name
+    if not filename:
+        return
+    avatars_root = (UPLOADS_DIR / AVATAR_SUBDIR).resolve()
+    target = (avatars_root / filename).resolve()
+    if target.parent == avatars_root and target.is_file():
+        target.unlink(missing_ok=True)
 
 
 @router.get("/options")
@@ -103,6 +136,70 @@ def update_me(
     db.add(current_user)
     db.commit()
     db.refresh(current_user)
+    return UserPublic.from_orm_user(current_user)
+
+
+@router.post("/me/avatar", response_model=UserPublic)
+async def upload_my_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Upload a profile avatar file to disk/volume and save its URL in PostgreSQL."""
+    if file.content_type not in {"image/png", "image/jpeg", "image/webp"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Avatar must be a PNG, JPEG, or WebP image.",
+        )
+
+    data = await file.read(MAX_AVATAR_BYTES + 1)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is empty.",
+        )
+    if len(data) > MAX_AVATAR_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Avatar image must be 2 MB or smaller.",
+        )
+
+    ext = _detect_image_extension(data)
+    if not ext:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image file content. Upload a PNG, JPEG, or WebP image.",
+        )
+
+    avatars_dir = UPLOADS_DIR / AVATAR_SUBDIR
+    avatars_dir.mkdir(parents=True, exist_ok=True)
+
+    filename = f"user_{current_user.id}_{uuid4().hex[:12]}{ext}"
+    (avatars_dir / filename).write_bytes(data)
+
+    previous_url = current_user.avatar_url
+    current_user.avatar_url = f"{AVATAR_URL_PREFIX}{filename}"
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+
+    _delete_avatar_file(previous_url)
+    return UserPublic.from_orm_user(current_user)
+
+
+@router.delete("/me/avatar", response_model=UserPublic)
+def delete_my_avatar(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Remove the authenticated student's uploaded avatar."""
+    previous_url = current_user.avatar_url
+    current_user.avatar_url = ""
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+
+    _delete_avatar_file(previous_url)
     return UserPublic.from_orm_user(current_user)
 
 

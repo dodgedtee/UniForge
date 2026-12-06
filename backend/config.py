@@ -6,6 +6,8 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
+UPLOADS_DIR = Path(os.getenv("UNIFORGE_UPLOADS_DIR", str(BASE_DIR / "uploads")))
+MAX_AVATAR_BYTES = 2 * 1024 * 1024  # 2 MB
 
 DATABASE_URL = os.getenv(
     "UNIFORGE_DATABASE_URL",

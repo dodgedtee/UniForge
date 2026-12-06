@@ -10,7 +10,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function updateNavbarAvatar() {
         try {
-            const key = window.UniForgeAuth?.accountStorageKey(demoKey) ?? demoKey;
+            const auth = window.UniForgeAuth;
+            const remoteUrl = auth?.resolveAvatarUrl(auth?.getUser()?.avatar_url);
+            if (remoteUrl) {
+                avatar.src = remoteUrl;
+                return;
+            }
+
+            const key = auth?.accountStorageKey(demoKey) ?? demoKey;
             const saved = localStorage.getItem(key);
 
             if (saved && /^data:image\/(?:png|jpeg|webp);base64,/.test(saved)) {

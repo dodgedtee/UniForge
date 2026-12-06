@@ -560,3 +560,66 @@ def test_project_block_revokes_access_and_chat(client: TestClient):
     assert client.get(path, headers=owner).json()["contributors_count"] == 1
     assert client.post(messages, headers=applicant, json={"body": "Test"}).status_code == 404
     assert client.get(messages, headers=owner).json() == [greeting, reply]
+
+
+def test_avatar_upload_serve_replace_and_delete(client: TestClient, tmp_path, monkeypatch):
+    import backend.routers.auth as auth_router
+
+    monkeypatch.setattr(auth_router, "UPLOADS_DIR", tmp_path)
+    # Point the mounted /uploads StaticFiles directory to tmp_path for this test
+    for route in app.routes:
+        if getattr(route, "path", None) == "/uploads":
+            monkeypatch.setattr(route.app, "directory", str(tmp_path))
+            monkeypatch.setattr(route.app, "all_directories", [str(tmp_path)])
+
+    token = _register_user(client, "avatar@sdu.edu.kz").json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Reject non-image content
+    bad = client.post(
+        "/api/auth/me/avatar",
+        headers=headers,
+        files={"file": ("evil.png", b"not-a-real-png", "image/png")},
+    )
+    assert bad.status_code == 400
+
+    # Upload valid PNG
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    up1 = client.post(
+        "/api/auth/me/avatar",
+        headers=headers,
+        files={"file": ("avatar.png", png_bytes, "image/png")},
+    )
+    assert up1.status_code == 200
+    url1 = up1.json()["avatar_url"]
+    assert url1.startswith("/uploads/avatars/user_")
+    assert url1.endswith(".png")
+
+    # Served via /uploads static mount
+    fetched = client.get(url1)
+    assert fetched.status_code == 200
+    assert fetched.content == png_bytes
+
+    # Persisted on /api/auth/me
+    assert client.get("/api/auth/me", headers=headers).json()["avatar_url"] == url1
+
+    # Replacing avatar deletes the previous file
+    webp_bytes = b"RIFF\x20\x00\x00\x00WEBP" + b"\x00" * 20
+    up2 = client.post(
+        "/api/auth/me/avatar",
+        headers=headers,
+        files={"file": ("avatar.webp", webp_bytes, "image/webp")},
+    )
+    assert up2.status_code == 200
+    url2 = up2.json()["avatar_url"]
+    assert url2 != url1
+    assert url2.endswith(".webp")
+    assert client.get(url1).status_code == 404
+    assert client.get(url2).status_code == 200
+
+    # Delete avatar clears DB field and removes file
+    deleted = client.delete("/api/auth/me/avatar", headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json()["avatar_url"] == ""
+    assert client.get(url2).status_code == 404
+

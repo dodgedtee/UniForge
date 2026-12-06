@@ -33,6 +33,7 @@ class User(Base):
     github: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     linkedin: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     telegram: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    avatar_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     rating: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

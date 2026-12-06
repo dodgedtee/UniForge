@@ -170,6 +170,7 @@ class UserPublic(BaseModel):
     github: str
     linkedin: str
     telegram: str
+    avatar_url: str = ""
     rating: int
     created_at: datetime
 
@@ -190,6 +191,7 @@ class UserPublic(BaseModel):
             github=user.github,
             linkedin=user.linkedin,
             telegram=user.telegram,
+            avatar_url=getattr(user, "avatar_url", "") or "",
             rating=user.rating,
             created_at=user.created_at,
         )
