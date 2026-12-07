@@ -28,7 +28,7 @@ function renderTitleHistory(historyEl, previousTitles) {
 
 const DETAIL_COPY = {
   project: {
-    aboutHeading: "About This Project",
+    aboutHeading: "Project Goal",
     participantsLabel: "Contributing now:",
     contributeHeading: "Ready to Contribute?",
     contributeSubtitle:
@@ -172,7 +172,7 @@ async function renderProjectDetail() {
   document.getElementById("project-uni").textContent = item.uni;
 
 
-    // Project Status and GitHub
+    // Project Status
     const existingExtra = document.getElementById("project-extra-info");
     existingExtra?.remove();
 
@@ -187,33 +187,6 @@ async function renderProjectDetail() {
 
         status.textContent = `Project Status: ${statusValue}`;
         extraInfo.appendChild(status);
-
-        // GitHub URL is optional
-        if (item.github) {
-            try {
-                const url = new URL(item.github);
-
-                if (
-                    url.protocol === "https:" &&
-                    ["github.com", "www.github.com"].includes(
-                        url.hostname.toLowerCase()
-                    ) &&
-                    !url.username &&
-                    !url.password
-                ) {
-                    const link = document.createElement("a");
-
-                    link.href = url.href;
-                    link.textContent = "View on GitHub ↗";
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
-
-                    extraInfo.appendChild(link);
-                }
-            } catch (error) {
-                console.warn("Invalid project GitHub URL:", error);
-            }
-        }
 
         document.getElementById("project-uni")
             .insertAdjacentElement("afterend", extraInfo);
@@ -251,79 +224,107 @@ async function renderProjectDetail() {
     setupOwnerInlineEditing(item, {
       escapeHTML,
       listingRequest,
-      renderTechTags
+      renderTechTags,
+      refreshPinnedLinks: () => refreshPinnedLinks?.()
     });
   }
 
+
+  let refreshChat;
+  let renderMembers;
   if (remote) {
     const members = document.getElementById("project-members");
     const memberFeedback = document.getElementById("member-feedback");
     const access = item.my_access_role;
-    const labels = { owner: "Owner", admin: "Admin", member: "Member" };
+    const viewerId = auth.getUser()?.id;
+    const dialog = document.getElementById("project-member-dialog");
+    const actions = document.getElementById("project-member-dialog-actions");
+    const feedback = document.getElementById("project-member-dialog-feedback");
+    const close = document.getElementById("project-member-dialog-close");
+    dialog.addEventListener("cancel", event => {
+      if (close.disabled) event.preventDefault();
+    });
 
-    function addMemberAction(actions, member, label, options, confirmation, resource = "members") {
+    function addMemberAction(member, label, options, confirmation) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "btn btn-secondary";
+      if (options.method === "DELETE") button.classList.add("project-member-danger");
       button.textContent = label;
       button.addEventListener("click", async () => {
         if (confirmation && !confirm(confirmation)) return;
-        const controls = [...members.querySelectorAll("button")];
+        const controls = [...dialog.querySelectorAll("button")];
         for (const control of controls) control.disabled = true;
+        feedback.textContent = "";
         memberFeedback.textContent = "";
         try {
-          await listingRequest(`/${item.id}/${resource}/${member.user_id}`, options);
-          location.reload();
+          await listingRequest(`/${item.id}/members/${member.user_id}`, options);
+          dialog.close();
+          await refreshProjectTeam();
+          document.querySelector('[data-project-view="team"]').focus();
         } catch (error) {
-          memberFeedback.textContent = error.message;
+          (dialog.open ? feedback : memberFeedback).textContent = error.message;
+        } finally {
           for (const control of controls) control.disabled = false;
         }
       });
       actions.append(button);
     }
 
-    for (const member of item.members) {
-      const row = document.createElement("li");
-      const nameWrap = document.createElement("span");
-      const profileLink = document.createElement("a");
-      profileLink.href = `profile/profile.html?id=${encodeURIComponent(member.user_id)}`;
-      profileLink.textContent = member.full_name;
-      profileLink.className = "member-profile-link";
-      const metaTail = [labels[member.access_role], member.role].filter(Boolean).join(" / ");
-      nameWrap.append(profileLink);
-      if (metaTail) nameWrap.append(` / ${metaTail}`);
-      row.append(nameWrap);
-
-      const self = auth.getUser()?.id === member.user_id;
-      if (member.access_role !== "owner") {
-        const menu = document.createElement("details");
-        menu.className = "member-actions";
-        const summary = document.createElement("summary");
-        summary.textContent = "\u22ef";
-        summary.setAttribute("aria-label", `Actions for ${member.full_name}`);
-        const actions = document.createElement("div");
-        actions.className = "member-actions-list";
-        if (access === "owner") {
-          const nextRole = member.access_role === "admin" ? "member" : "admin";
-          addMemberAction(actions, member, nextRole === "admin" ? "Make Admin" : "Remove Admin Role", {
-            method: "PATCH", body: { access_role: nextRole }
-          });
+    renderMembers = () => {
+      members.replaceChildren();
+      const sortedMembers = [...item.members].sort(
+        (first, second) => Number(second.user_id === viewerId) - Number(first.user_id === viewerId)
+      );
+      for (const member of sortedMembers) {
+        const self = member.user_id === viewerId;
+        const profileUrl = self
+          ? "profile/profile.html"
+          : `profile/member.html?listing=${item.id}&user=${member.user_id}`;
+        const row = createProjectMemberRow(
+          self ? "You" : member.full_name,
+          member.role,
+          { owner: "Owner", admin: "Admin" }[member.access_role],
+          profileUrl,
+          self,
+          member
+        );
+        function openMemberActions(event) {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          document.getElementById("project-member-dialog-title").textContent = self ? "You" : member.full_name;
+          actions.replaceChildren();
+          feedback.textContent = "";
+          const profileLink = document.createElement("a");
+          profileLink.className = "btn btn-secondary";
+          profileLink.href = profileUrl;
+          profileLink.textContent = "View Profile";
+          actions.append(profileLink);
+          if (access === "owner" && !self && member.access_role !== "owner") {
+            const nextRole = member.access_role === "admin" ? "member" : "admin";
+            addMemberAction(member, nextRole === "admin" ? "Make Admin" : "Remove Admin Role", {
+              method: "PATCH", body: { access_role: nextRole }
+            });
+          }
+          if (member.access_role !== "owner" &&
+              (self || access === "owner" || (access === "admin" && member.access_role === "member"))) {
+            addMemberAction(
+              member, self ? "Leave Project" : "Remove Member", { method: "DELETE" },
+              self ? "Leave this project?" : `Remove ${member.full_name} from this project?`
+            );
+          }
+          dialog.showModal();
         }
-        if (self || access === "owner" || (access === "admin" && member.access_role === "member")) {
-          addMemberAction(
-            actions, member, self ? "Leave Project" : "Remove Member", { method: "DELETE" },
-            self ? "Leave this project?" : `Remove ${member.full_name} from this project?`
-          );
+        for (const link of row.querySelectorAll("a")) {
+          link.setAttribute("aria-haspopup", "dialog");
+          link.addEventListener("click", openMemberActions);
         }
-        if (actions.childElementCount) {
-          menu.append(summary, actions);
-          row.append(menu);
-        }
+        members.append(row);
       }
-      members.append(row);
-    }
+    };
+    renderMembers();
     document.getElementById("project-members-section").classList.remove("hidden");
-    if (access) setupProjectChat(item.id, listingRequest);
+    if (access) refreshChat = setupProjectChat(item.id, listingRequest);
   }
 
   // The application form uses the roles offered by the listing.
@@ -365,6 +366,75 @@ async function renderProjectDetail() {
   const noteInput = document.getElementById("contribute-note");
   if (noteInput) noteInput.placeholder = copy.notePlaceholder;
 
+  const access = item.my_access_role;
+  const canReview = access === "owner" || access === "admin";
+  const refreshPinnedLinks = setupProjectPinnedLinks(item, canReview, listingRequest);
+  const primaryAction = document.getElementById("project-primary-action");
+  const overviewAction = document.getElementById("project-overview-action");
+  document.getElementById("project-overview-actions").hidden = Boolean(access);
+  const sectionButtons = document.querySelectorAll("[data-project-view]");
+  const sections = document.querySelectorAll("[data-project-section]");
+  const review = document.getElementById("project-review");
+  const contributeSection = document.getElementById("contribute-section");
+  const applicationTab = document.querySelector('[data-project-view="applications"]');
+  const applicationResult = document.getElementById("project-application-result");
+  const applicationStatus = document.getElementById("project-application-status");
+  const applicationChat = document.getElementById("project-application-chat");
+  review.hidden = !canReview;
+  contributeSection.hidden = Boolean(access);
+  document.querySelector('[data-project-view="chat"]').hidden = !access;
+  let loadApplications;
+  async function refreshProjectTeam() {
+    const fresh = await fetchListing(item.id);
+    if (fresh.my_access_role !== access) {
+      location.reload();
+      return;
+    }
+    Object.assign(item, fresh);
+    renderMembers();
+    syncActionState();
+  }
+  if (canReview) {
+    loadApplications = setupProjectApplications(item, listingRequest, refreshProjectTeam);
+  }
+  if (!remote) {
+    document.getElementById("project-members").append(
+      createProjectMemberRow(item.leader, "Project Lead")
+    );
+    document.getElementById("project-members-section").classList.remove("hidden");
+  }
+
+  function showSection(name) {
+    const openingChat = name === "chat" &&
+      document.querySelector('[data-project-section="chat"]').hidden;
+    for (const button of sectionButtons) {
+      button.setAttribute("aria-pressed", String(button.dataset.projectView === name));
+    }
+    for (const section of sections) {
+      section.hidden = section.dataset.projectSection !== name;
+    }
+    if (openingChat) refreshChat?.();
+    if (name === "applications") loadApplications?.();
+  }
+
+  for (const button of sectionButtons) {
+    button.addEventListener("click", () => showSection(button.dataset.projectView));
+  }
+  if (params.get("view") === "team") showSection("team");
+  if (params.get("view") === "chat" && access) showSection("chat");
+  function openPrimarySection() {
+    const name = canReview || !access ? "applications" : "chat";
+    showSection(name);
+    document.querySelector(`[data-project-view="${name}"]`).focus();
+  }
+
+  primaryAction.addEventListener("click", openPrimarySection);
+  overviewAction.addEventListener("click", openPrimarySection);
+  applicationChat.addEventListener("click", () => {
+    showSection("chat");
+    document.getElementById("chat-body").focus();
+  });
+
   function syncActionState() {
     const requestedIds = getRequestedIds();
     const isRequested = requestedIds.has(item.id);
@@ -375,11 +445,7 @@ async function renderProjectDetail() {
     if (remote) {
       const owner = item.my_access_role === "owner";
       const contributeSection = document.getElementById("contribute-section");
-      if (owner) {
-        contributeSection?.classList.add("hidden");
-        return;
-      }
-      contributeSection?.classList.remove("hidden");
+      contributeSection?.classList.toggle("hidden", owner);
       const full = item.teamMax != null && item.teamCurrent >= item.teamMax;
       document.getElementById("team-full-label").classList.toggle("hidden", !full);
       const membershipStatus = {
@@ -394,6 +460,11 @@ async function renderProjectDetail() {
       };
       const pending = item.application_status === "pending";
       const applicationLabel = pending ? statusLabels.pending : membershipStatus || statusLabels[item.application_status];
+      applicationTab.hidden = Boolean(access) && !canReview && !applicationLabel;
+      applicationResult.hidden = !applicationLabel;
+      applicationStatus.textContent = applicationLabel || "";
+      applicationChat.hidden = !access || item.application_status !== "accepted";
+      contributeSection.hidden = Boolean(access) || pending;
       const unavailable = owner || full || (applicant && !item.can_apply);
       const canFill = applicant && !unavailable;
       roleGroup?.classList.toggle("hidden", !canFill || !item.roles.length);
@@ -408,6 +479,9 @@ async function renderProjectDetail() {
         : applicant ? (applicationLabel ? "Apply Again" : "Send Application") : "Sign In to Apply";
       const savedLabel = pending || item.my_access_role ? applicationLabel : "";
       contributeBtn.textContent = owner ? "Your Listing" : (pending ? "Application Sent" : (savedLabel || action));
+      primaryAction.textContent = canReview ? "Review Applications" : access ? "Open Chat" :
+        pending || full || (applicant && !item.can_apply) ? "View Application Status" : "Apply to Join";
+      overviewAction.textContent = primaryAction.textContent;
       statusText.textContent = owner
         ? "Review applications in My Profile."
         : pending
@@ -415,6 +489,8 @@ async function renderProjectDetail() {
           : applicationLabel || (full ? "Applications reopen when a place becomes available." : "The listing owner will review your application.");
       return;
     }
+    primaryAction.textContent = isRequested ? "View Request" : copy.idleBtn;
+    overviewAction.textContent = primaryAction.textContent;
     if (isRequested) {
       contributeBtn.innerHTML = `<span>${copy.sentBtn}</span>`;
       contributeBtn.classList.remove("btn-primary");
@@ -478,11 +554,12 @@ async function renderProjectDetail() {
         method: "POST",
         body: { role: roleSelect.disabled ? "" : roleSelect.value, note: noteInput.value }
       });
-      item.application_status = result.status;
+      item.application_status = result.status === "sent" ? "pending" : result.status;
       item.my_membership_state = null;
       item.can_apply = false;
       if (noteInput) noteInput.value = "";
       syncActionState();
+      applicationTab.focus();
     } catch (error) {
       statusText.textContent = error.message;
       contributeBtn.disabled = false;
@@ -497,7 +574,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function setupOwnerInlineEditing(item, helpers) {
-  const { escapeHTML, listingRequest, renderTechTags } = helpers;
+  const { escapeHTML, listingRequest, renderTechTags, refreshPinnedLinks } = helpers;
   const isProject = item.type === "project";
   const uniSelect = document.getElementById("owner-input-uni");
   const techGroup = document.getElementById("owner-input-tech");
@@ -637,6 +714,7 @@ function setupOwnerInlineEditing(item, helpers) {
     try {
       const saved = await listingRequest(`/${item.id}`, { method: "PUT", body });
       Object.assign(item, saved);
+      refreshPinnedLinks();
 
       document.title = `${saved.title} — UniForge`;
       if (titleEl) titleEl.textContent = saved.title;
@@ -738,3 +816,234 @@ window.addEventListener("pageshow", event => {
     location.reload();
   }
 });
+
+function setupProjectPinnedLinks(item, canEdit, listingRequest) {
+  const section = document.getElementById("project-pinned-links");
+  const list = document.getElementById("project-link-list");
+  const empty = document.getElementById("project-link-empty");
+  const edit = document.getElementById("project-edit-links");
+  const form = document.getElementById("project-link-form");
+  const feedback = document.getElementById("project-link-feedback");
+  const fields = { github: "GitHub", figma: "Figma", docs: "Documents" };
+  let links = { github: item.github, ...item.pinned_links };
+
+  function render() {
+    list.replaceChildren();
+    for (const [key, label] of Object.entries(fields)) {
+      if (!links[key]) continue;
+      let url;
+      try {
+        url = new URL(links[key]);
+      } catch {
+        continue;
+      }
+      if (url.protocol !== "https:" || url.username || url.password) continue;
+      if (key === "github" && !["github.com", "www.github.com"].includes(url.hostname)) continue;
+      const link = document.createElement("a");
+      link.className = "btn btn-secondary";
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = `${label} ↗`;
+      list.append(link);
+    }
+    const hasLinks = list.childElementCount > 0;
+    empty.hidden = hasLinks;
+    section.hidden = !canEdit && !hasLinks;
+  }
+
+  render();
+  if (!canEdit) return;
+  edit.hidden = false;
+  edit.addEventListener("click", () => {
+    for (const key of Object.keys(fields)) form.elements.namedItem(key).value = links[key] || "";
+    feedback.textContent = "";
+    form.hidden = false;
+    edit.hidden = true;
+    form.elements.namedItem("github").focus();
+  });
+
+  function closeEditor() {
+    form.hidden = true;
+    edit.hidden = false;
+    edit.focus();
+  }
+
+  document.getElementById("project-cancel-links").addEventListener("click", closeEditor);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(form));
+    for (const control of form.elements) control.disabled = true;
+    feedback.textContent = "";
+    try {
+      links = await listingRequest(`/${item.id}/pinned-links`, { method: "PUT", body: values });
+      if (item.github !== links.github && item.type === "project") {
+        location.reload();
+        return;
+      }
+      item.pinned_links = { figma: links.figma, docs: links.docs };
+      item.github = links.github;
+      render();
+      closeEditor();
+      feedback.textContent = "Links saved.";
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      for (const control of form.elements) control.disabled = false;
+    }
+  });
+  return () => {
+    links = { ...links, github: item.github };
+    render();
+  };
+}
+
+function setupProjectApplications(item, listingRequest, refreshTeam) {
+  const list = document.getElementById("project-review-list");
+  const count = document.getElementById("project-review-count");
+  const feedback = document.getElementById("project-review-feedback");
+  const endpoint = `/${item.id}/applications`;
+  let reviewing = false;
+  let loading = false;
+
+  function renderApplication(application) {
+    const row = document.createElement("li");
+    const details = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = application.full_name;
+    const role = document.createElement("p");
+    role.className = "project-member-role";
+    role.textContent = [application.role, application.university].filter(Boolean).join(" · ");
+    details.append(name, role);
+    if (application.note) {
+      const note = document.createElement("p");
+      note.className = "project-application-note";
+      note.textContent = application.note;
+      details.append(note);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "project-review-actions";
+    for (const [status, label] of [["accepted", "Accept"], ["rejected", "Decline"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = status === "accepted" ? "btn btn-primary" : "btn btn-secondary";
+      button.textContent = label;
+      button.setAttribute("aria-label", `${label} application from ${application.full_name}`);
+      button.addEventListener("click", () => reviewApplication(application, status));
+      actions.append(button);
+    }
+    row.append(details, actions);
+    return row;
+  }
+
+  async function loadApplications() {
+    if (loading || reviewing) return;
+    loading = true;
+    feedback.textContent = "Loading applications…";
+    list.replaceChildren();
+    try {
+      const applications = await listingRequest(`${endpoint}?pending_only=true`);
+      list.replaceChildren(...applications.map(renderApplication));
+      count.textContent = applications.length ? `Pending applications: ${applications.length}` : "No pending applications.";
+      feedback.textContent = "";
+    } catch (error) {
+      count.textContent = "";
+      feedback.textContent = error.message;
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function reviewApplication(application, status) {
+    if (reviewing) return;
+    reviewing = true;
+    for (const button of list.querySelectorAll("button")) button.disabled = true;
+    feedback.textContent = "";
+    let message;
+    try {
+      await listingRequest(`${endpoint}/${application.id}`, {
+        method: "PATCH",
+        body: { status, expected_created_at: application.created_at }
+      });
+      message = status === "accepted" ? "Application accepted." : "Application declined.";
+      if (status === "accepted") {
+        try {
+          await refreshTeam();
+        } catch (error) {
+          message += ` Could not refresh the team. ${error.message}`;
+        }
+      }
+    } catch (error) {
+      message = error.message;
+    } finally {
+      reviewing = false;
+    }
+
+    await loadApplications();
+    feedback.textContent = [message, feedback.textContent].filter(Boolean).join(" ");
+  }
+
+  return loadApplications;
+}
+
+const PROJECT_AVATAR_COLORS = ["#2455a3", "#7b388e", "#17643f", "#8d431d", "#a13359", "#126771", "#4952a3"];
+
+function createProjectAvatar(fullName, userId, profileUrl, label, avatarUrl) {
+  const avatar = document.createElement(profileUrl ? "a" : "span");
+  avatar.className = "project-avatar";
+  if (profileUrl) {
+    avatar.href = profileUrl;
+    avatar.setAttribute("aria-label", label);
+  } else {
+    avatar.setAttribute("aria-hidden", "true");
+  }
+  avatar.textContent = fullName.trim().split(/\s+/).slice(0, 2)
+    .map(part => Array.from(part)[0]).join("").toLocaleUpperCase();
+  try {
+    const saved = window.UniForgeAuth.resolveAvatarUrl(avatarUrl) ||
+      localStorage.getItem(`uniforge-demo-avatar:user-${userId}`);
+    if (/^data:image\/(?:png|jpeg|webp);base64,/.test(saved || "")) {
+      const image = document.createElement("img");
+      image.alt = "";
+      image.src = saved;
+      avatar.replaceChildren(image);
+    }
+  } catch {
+    // The initials remain available when local storage is disabled.
+  }
+  return avatar;
+}
+
+function createProjectMemberRow(fullName, teamRole, accessLabel, profileUrl, self = false, member) {
+  const row = document.createElement("li");
+  row.classList.toggle("project-member-self", self);
+  const color = PROJECT_AVATAR_COLORS[(member?.user_id ?? 0) % PROJECT_AVATAR_COLORS.length];
+  row.style.setProperty("--project-avatar-color", color);
+  row.append(createProjectAvatar(member?.full_name ?? fullName, member?.user_id, profileUrl, `Actions for ${fullName}`, member?.avatar_url));
+  const details = document.createElement("div");
+  details.className = "project-member-details";
+  const name = document.createElement(profileUrl ? "a" : "strong");
+  name.textContent = fullName;
+  if (profileUrl) {
+    name.href = profileUrl;
+    name.className = "project-member-link";
+  }
+  details.append(name);
+  row.append(details);
+
+  if (accessLabel) {
+    const badge = document.createElement("span");
+    badge.className = "project-member-badge";
+    badge.textContent = accessLabel;
+    row.append(badge);
+  }
+  if (teamRole) {
+    const role = document.createElement("span");
+    role.className = "project-member-role";
+    role.textContent = teamRole;
+    details.append(role);
+  }
+
+  return row;
+}

@@ -3,10 +3,11 @@
 import json
 import re
 from pathlib import Path
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
-from sqlalchemy import desc, func, insert, literal, select, update
+from sqlalchemy import desc, func, insert, literal, or_, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -17,6 +18,12 @@ from backend.models import (
     ApplicationHistory,
     ContributionRequest,
     Listing,
+    ListingChatClear,
+    ListingChatRead,
+    ListingMessageDeleted,
+    ListingMessageHidden,
+    ListingMessageReply,
+    ListingPinnedLinks,
     ListingLike,
     ListingMembership,
     ListingMessage,
@@ -27,6 +34,9 @@ from backend.models import (
 )
 from backend.schemas import (
     ApplicationReview,
+    ChatBulkDelete,
+    ChatReadUpdate,
+    ChatUnread,
     ContributionCreate,
     ContributionResponse,
     GitHubExtractRequest,
@@ -34,15 +44,20 @@ from backend.schemas import (
     LikeToggleResponse,
     ListingCreate,
     ListingMember,
+    ListingMemberProfile,
     ListingResponse,
     ListingTitleHistoryEntry,
     ListingUpdate,
     MembershipRoleUpdate,
     MessageAttachmentResponse,
     MessageCreate,
+    MessageReplyPreview,
     MessageResponse,
     MyApplication,
     OwnerApplication,
+    PinnedLinkExtras,
+    PinnedLinks,
+    UserPublic,
 )
 from backend.security import get_current_user, get_optional_current_user
 from backend.services.chat_crypto import decrypt_bytes, decrypt_text, encrypt_bytes, encrypt_text
@@ -326,6 +341,8 @@ def get_listing(
     if not listing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found.")
     result = _serialize_listing(listing, db, current_user)
+    links = db.get(ListingPinnedLinks, listing_id)
+    result.pinned_links = PinnedLinkExtras(figma=links.figma, docs=links.docs) if links else PinnedLinkExtras()
     active = db.scalars(
         select(ListingMembership)
         .options(joinedload(ListingMembership.user))
@@ -333,11 +350,15 @@ def get_listing(
         .order_by(ListingMembership.access_role, ListingMembership.user_id)
     )
     result.members = [
-        ListingMember(user_id=listing.owner_id, full_name=result.leader, role="", access_role="owner"),
+        ListingMember(
+            user_id=listing.owner_id, full_name=result.leader, role="", access_role="owner",
+            avatar_url=listing.owner.avatar_url or "",
+        ),
         *[
             ListingMember(
                 user_id=member.user_id,
                 full_name=member.user.full_name,
+                avatar_url=member.user.avatar_url or "",
                 role=member.team_role,
                 access_role=member.access_role,
             )
@@ -345,6 +366,28 @@ def get_listing(
         ],
     ]
     return result
+
+
+@router.put("/{listing_id}/pinned-links", response_model=PinnedLinks)
+def save_pinned_links(
+    listing_id: int,
+    payload: PinnedLinks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    listing = _listing_for_change(db, listing_id)
+    membership = db.get(ListingMembership, (listing_id, current_user.id))
+    if _active_access(listing, current_user.id, membership) not in {"owner", "admin"}:
+        raise HTTPException(status_code=403, detail="Only the owner or an admin can edit pinned links.")
+    listing.github = payload.github
+    links = db.get(ListingPinnedLinks, listing_id)
+    if links is None:
+        links = ListingPinnedLinks(listing_id=listing_id)
+        db.add(links)
+    links.figma = payload.figma
+    links.docs = payload.docs
+    db.commit()
+    return payload
 
 
 @router.post("", response_model=ListingResponse, status_code=status.HTTP_201_CREATED)
@@ -673,6 +716,42 @@ def review_application(
     return _owner_application(request)
 
 
+@router.get("/{listing_id}/members/{user_id}/profile", response_model=ListingMemberProfile)
+def get_member_profile(
+    listing_id: int,
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+):
+    listing = db.get(Listing, listing_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="Listing not found.")
+    member = db.get(ListingMembership, (listing_id, user_id))
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Member profile not found.")
+    if _active_access(listing, user_id, member) is None:
+        viewer = db.get(ListingMembership, (listing_id, current_user.id)) if current_user else None
+        if current_user is None or _active_access(listing, current_user.id, viewer) is None:
+            raise HTTPException(status_code=404, detail="Member profile not found.")
+        has_messages = db.scalar(select(ListingMessage.id).where(
+            ListingMessage.listing_id == listing_id, ListingMessage.user_id == user_id
+        ).limit(1))
+        if has_messages is None:
+            raise HTTPException(status_code=404, detail="Member profile not found.")
+    profile = UserPublic.from_orm_user(user)
+    return ListingMemberProfile(
+        full_name=profile.full_name,
+        university=profile.university,
+        role=profile.role,
+        about=profile.about,
+        skills=profile.skills,
+        github=profile.github,
+        linkedin=profile.linkedin,
+        telegram=profile.telegram,
+    )
+
+
 @router.patch("/{listing_id}/members/{user_id}", status_code=204)
 def update_membership_role(
     listing_id: int,
@@ -778,7 +857,24 @@ def _require_chat_access(db: Session, listing: Listing, user: User) -> None:
         raise HTTPException(status_code=403, detail="Only current project members can use this chat.")
 
 
-def _message(row: ListingMessage, listing_id: int) -> MessageResponse:
+def _cleared_through(db: Session, listing_id: int, user_id: int) -> int:
+    record = db.get(ListingChatClear, (listing_id, user_id))
+    return record.through_id if record else 0
+
+
+def _removed_message(user_id: int):
+    return or_(
+        select(ListingMessageDeleted.message_id).where(
+            ListingMessageDeleted.message_id == ListingMessage.id
+        ).exists(),
+        select(ListingMessageHidden.message_id).where(
+            ListingMessageHidden.message_id == ListingMessage.id,
+            ListingMessageHidden.user_id == user_id,
+        ).exists(),
+    )
+
+
+def _message(row: ListingMessage, listing_id: int, hidden_originals: set[int] | None = None) -> MessageResponse:
     plaintext, is_encrypted = decrypt_text(listing_id, row.body)
     attachments = [
         MessageAttachmentResponse(
@@ -791,25 +887,187 @@ def _message(row: ListingMessage, listing_id: int) -> MessageResponse:
         )
         for att in (row.attachments or [])
     ]
+    reply = None
+    if row.reply is not None and (hidden_originals is None or row.reply.original_id not in hidden_originals):
+        original = row.reply.original
+        excerpt = decrypt_text(listing_id, original.body)[0] or ", ".join(att.original_name for att in original.attachments)
+        excerpt = " ".join(excerpt.split())
+        reply = MessageReplyPreview(
+            id=original.id, user_id=original.user_id, full_name=original.user.full_name,
+            excerpt=excerpt[:157] + "…" if len(excerpt) > 158 else excerpt,
+        )
     return MessageResponse(
         id=row.id,
         user_id=row.user_id,
         full_name=row.user.full_name,
         avatar_url=row.user.avatar_url or "",
         body=plaintext,
+        reply_to=reply,
         encrypted=is_encrypted and all(att.encrypted for att in (row.attachments or [])),
         attachments=attachments,
         created_at=row.created_at,
     )
 
 
+@router.get("/{listing_id}/messages/unread", response_model=ChatUnread)
+def get_chat_unread(
+    listing_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    visible_from: Annotated[int, Query(ge=0)] = 0,
+):
+    listing = db.get(Listing, listing_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="Listing not found.")
+    _require_chat_access(db, listing, current_user)
+    cursor = db.get(ListingChatRead, (listing_id, current_user.id))
+    cleared = _cleared_through(db, listing_id, current_user.id)
+    removed = _removed_message(current_user.id)
+    count, first_id = db.execute(
+        select(func.count(ListingMessage.id), func.min(ListingMessage.id)).where(
+            ListingMessage.listing_id == listing_id,
+            ListingMessage.user_id != current_user.id,
+            ListingMessage.id > max(cleared, cursor.last_message_id if cursor else 0),
+            ~removed,
+        )
+    ).one()
+    read_by_others = db.scalar(
+        select(func.max(ListingChatRead.last_message_id)).where(
+            ListingChatRead.listing_id == listing_id,
+            ListingChatRead.user_id != current_user.id,
+        )
+    )
+    removed_ids = list(db.scalars(select(ListingMessage.id).where(
+        ListingMessage.listing_id == listing_id,
+        ListingMessage.id >= visible_from,
+        ListingMessage.id > cleared,
+        removed,
+    ))) if visible_from else []
+    return ChatUnread(
+        count=count, first_unread_id=first_id, read_by_others_through=read_by_others or 0,
+        cleared_through=cleared, removed_ids=removed_ids,
+    )
+
+
+@router.put("/{listing_id}/messages/read", status_code=204)
+def mark_chat_read(
+    listing_id: int,
+    payload: ChatReadUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    listing = _listing_for_change(db, listing_id)
+    _require_chat_access(db, listing, current_user)
+    message = db.get(ListingMessage, payload.message_id)
+    if message is None or message.listing_id != listing_id:
+        raise HTTPException(status_code=404, detail="Message not found.")
+    cursor = db.get(ListingChatRead, (listing_id, current_user.id))
+    if cursor is None:
+        db.add(ListingChatRead(listing_id=listing_id, user_id=current_user.id, last_message_id=message.id))
+    elif message.id > cursor.last_message_id:
+        cursor.last_message_id = message.id
+    db.commit()
+
+
+@router.delete("/{listing_id}/messages")
+def clear_chat(
+    listing_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    listing = _listing_for_change(db, listing_id)
+    _require_chat_access(db, listing, current_user)
+    latest = db.scalar(select(func.max(ListingMessage.id)).where(ListingMessage.listing_id == listing_id))
+    if latest is None:
+        return {"cleared_through": 0}
+    state = db.get(ListingChatClear, (listing_id, current_user.id))
+    if state is None:
+        db.add(ListingChatClear(listing_id=listing_id, user_id=current_user.id, through_id=latest))
+    else:
+        state.through_id = max(state.through_id, latest)
+    db.commit()
+    return {"cleared_through": latest}
+
+
+def _delete_chat_messages(
+    listing_id: int,
+    message_ids: list[int],
+    scope: Literal["me", "everyone"],
+    current_user: User,
+    db: Session,
+):
+    listing = _listing_for_change(db, listing_id)
+    _require_chat_access(db, listing, current_user)
+    ids = set(message_ids)
+    messages = db.scalars(
+        select(ListingMessage)
+        .where(ListingMessage.listing_id == listing_id, ListingMessage.id.in_(ids))
+        .options(selectinload(ListingMessage.attachments), joinedload(ListingMessage.reply))
+    ).all()
+    if len(messages) != len(ids):
+        raise HTTPException(status_code=404, detail="One or more messages were not found.")
+    if scope == "everyone" and any(message.user_id != current_user.id for message in messages):
+        raise HTTPException(status_code=403, detail="Only your own messages can be deleted for everyone.")
+
+    deleted_files = []
+    if scope == "me":
+        cleared = _cleared_through(db, listing_id, current_user.id)
+        visible_ids = db.scalars(select(ListingMessage.id).where(
+            ListingMessage.id.in_(ids), ListingMessage.id > cleared, ~_removed_message(current_user.id)
+        ))
+        db.add_all(ListingMessageHidden(message_id=id, user_id=current_user.id) for id in visible_ids)
+    else:
+        already_deleted = set(db.scalars(select(ListingMessageDeleted.message_id).where(
+            ListingMessageDeleted.message_id.in_(ids)
+        )))
+        for message in messages:
+            if message.id in already_deleted:
+                continue
+            db.add(ListingMessageDeleted(message_id=message.id))
+            message.body = ""
+            for attachment in message.attachments:
+                db.delete(attachment)
+                deleted_files.append(attachment.stored_name)
+            if message.reply is not None:
+                db.delete(message.reply)
+    db.commit()
+    for stored_name in deleted_files:
+        try:
+            (UPLOADS_DIR / CHAT_SUBDIR / Path(stored_name).name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+@router.delete("/{listing_id}/messages/{message_id}", status_code=204)
+def delete_chat_message(
+    listing_id: int,
+    message_id: int,
+    scope: Literal["me", "everyone"] = "me",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _delete_chat_messages(listing_id, [message_id], scope, current_user, db)
+
+
+@router.post("/{listing_id}/messages/bulk-delete", status_code=204)
+def bulk_delete_chat_messages(
+    listing_id: int,
+    payload: ChatBulkDelete,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _delete_chat_messages(listing_id, payload.message_ids, payload.scope, current_user, db)
+
+
 @router.get("/{listing_id}/messages", response_model=list[MessageResponse])
 def list_messages(
     listing_id: int,
     before: int | None = Query(default=None, gt=0),
-    after: int | None = Query(default=None, gt=0),
+    after: int | None = Query(default=None, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    q: Annotated[str, Query(max_length=200)] = "",
+    files_only: bool = False,
 ):
     listing = db.get(Listing, listing_id)
     if listing is None:
@@ -817,19 +1075,58 @@ def list_messages(
     _require_chat_access(db, listing, current_user)
     if before is not None and after is not None:
         raise HTTPException(status_code=422, detail="Use either before or after.")
+    cleared = _cleared_through(db, listing_id, current_user.id)
+    removed = _removed_message(current_user.id)
     query = (
         select(ListingMessage)
-        .options(joinedload(ListingMessage.user), selectinload(ListingMessage.attachments))
-        .where(ListingMessage.listing_id == listing_id)
-        .limit(50)
+        .options(
+            joinedload(ListingMessage.user),
+            selectinload(ListingMessage.attachments),
+            joinedload(ListingMessage.reply).joinedload(ListingMessageReply.original).options(
+                joinedload(ListingMessage.user), selectinload(ListingMessage.attachments),
+            ),
+        )
+        .where(ListingMessage.listing_id == listing_id, ListingMessage.id > cleared, ~removed)
     )
-    if after is not None:
-        rows = db.scalars(query.where(ListingMessage.id > after).order_by(ListingMessage.id))
-        return [_message(row, listing_id) for row in rows]
+    term = q.strip().casefold()
+    if files_only:
+        query = query.where(ListingMessage.attachments.any())
     if before is not None:
         query = query.where(ListingMessage.id < before)
-    rows = db.scalars(query.order_by(desc(ListingMessage.id))).all()
-    return [_message(row, listing_id) for row in reversed(rows)]
+    if after is not None:
+        query = query.where(ListingMessage.id > after)
+    query = query.order_by(ListingMessage.id if after is not None else desc(ListingMessage.id))
+    if term:
+        rows = []
+        for row in db.scalars(query.execution_options(yield_per=100)):
+            matches_file = any(term in att.original_name.casefold() for att in row.attachments)
+            if matches_file or (not files_only and term in decrypt_text(listing_id, row.body)[0].casefold()):
+                rows.append(row)
+                if len(rows) == 50:
+                    break
+    else:
+        rows = db.scalars(query.limit(50)).all()
+    if after is None:
+        rows = list(reversed(rows))
+    original_ids = {row.reply.original_id for row in rows if row.reply is not None}
+    hidden_originals = set(db.scalars(select(ListingMessage.id).where(
+        ListingMessage.id.in_(original_ids), or_(ListingMessage.id <= cleared, removed)
+    ))) if original_ids else set()
+    return [_message(row, listing_id, hidden_originals) for row in rows]
+
+
+def _chat_reply(db: Session, listing_id: int, user_id: int, reply_to_id: int | None):
+    if reply_to_id is not None:
+        original = db.scalar(select(ListingMessage).where(
+            ListingMessage.id == reply_to_id,
+            ListingMessage.listing_id == listing_id,
+            ListingMessage.id > _cleared_through(db, listing_id, user_id),
+            ~_removed_message(user_id),
+        ))
+        if original is None:
+            raise HTTPException(status_code=422, detail="The original message is unavailable in this chat.")
+        return ListingMessageReply(original=original)
+    return None
 
 
 @router.post("/{listing_id}/messages", response_model=MessageResponse, status_code=201)
@@ -843,6 +1140,7 @@ def send_message(
     _require_chat_access(db, listing, current_user)
     encrypted_body = encrypt_text(listing_id, payload.body)
     row = ListingMessage(listing_id=listing_id, user_id=current_user.id, body=encrypted_body)
+    row.reply = _chat_reply(db, listing_id, current_user.id, payload.reply_to_id)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -853,6 +1151,7 @@ def send_message(
 async def send_message_with_attachments(
     listing_id: int,
     body: str = Form(default=""),
+    reply_to_id: int | None = Form(default=None),
     files: list[UploadFile] = File(default=[]),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -892,6 +1191,7 @@ async def send_message_with_attachments(
 
     encrypted_body = encrypt_text(listing_id, clean_body) if clean_body else ""
     row = ListingMessage(listing_id=listing_id, user_id=current_user.id, body=encrypted_body)
+    row.reply = _chat_reply(db, listing_id, current_user.id, reply_to_id)
     db.add(row)
     db.flush()
 
@@ -943,6 +1243,15 @@ def download_chat_attachment(
     if att is None or att.listing_id != listing_id:
         raise HTTPException(status_code=404, detail="Attachment not found.")
 
+    visible = db.scalar(select(ListingMessage.id).where(
+        ListingMessage.id == att.message_id,
+        ListingMessage.listing_id == listing_id,
+        ListingMessage.id > _cleared_through(db, listing_id, current_user.id),
+        ~_removed_message(current_user.id),
+    ))
+    if visible is None:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+
     chat_dir = (UPLOADS_DIR / CHAT_SUBDIR).resolve()
     target_path = (chat_dir / Path(att.stored_name).name).resolve()
     if target_path.parent != chat_dir or not target_path.is_file():
@@ -959,6 +1268,6 @@ def download_chat_attachment(
         media_type=att.mime_type,
         headers={
             "Content-Disposition": f'{disposition}; filename="{safe_name}"',
-            "Cache-Control": "private, max-age=3600",
+            "Cache-Control": "private, no-store",
         },
     )
