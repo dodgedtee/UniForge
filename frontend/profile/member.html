@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Team Member — UniForge</title>
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="profile.css">
+  <script src="../auth-client.js" defer></script>
+  <script src="member.js" defer></script>
+</head>
+<body>
+  <main class="profile-page">
+    <div class="container">
+      <a class="profile-back-link" id="member-back" href="../explore.html">← Back to Team</a>
+      <p id="member-status" role="status">Loading profile…</p>
+      <article class="hidden" id="member-profile">
+        <header class="profile-header">
+          <div class="profile-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="48" height="48" fill="currentColor">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 21v-2c0-4.5 3.5-7 8-7s8 2.5 8 7v2z"/>
+            </svg>
+          </div>
+          <div class="profile-details">
+            <h1 id="member-name"></h1>
+            <p id="member-university"></p>
+            <span class="profile-role" id="member-role"></span>
+          </div>
+        </header>
+        <div class="profile-grid">
+          <section class="profile-card">
+            <h2>About</h2>
+            <p id="member-about"></p>
+          </section>
+          <section class="profile-card">
+            <h2>Technical Skills</h2>
+            <div class="skills-list" id="member-skills"></div>
+          </section>
+          <section class="profile-card social-card">
+            <h2>Social Links</h2>
+            <div class="social-links" id="member-social"></div>
+            <p id="member-social-empty">No social links added yet.</p>
+          </section>
+        </div>
+      </article>
+    </div>
+  </main>
+</body>
+</html>

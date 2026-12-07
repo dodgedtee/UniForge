@@ -1,5 +1,6 @@
 function setupProjectChat(listingId, listingRequest) {
   const section = document.getElementById("project-chat");
+  const panel = section.closest("[data-project-section]");
   const list = document.getElementById("chat-messages");
   const feedback = document.getElementById("chat-feedback");
   const older = document.getElementById("chat-older");
@@ -22,6 +23,31 @@ function setupProjectChat(listingId, listingRequest) {
   const currentUserId = auth?.getUser()?.id ?? null;
   const blobUrlCache = new Map();
   let pendingFiles = [];
+  const replyDraft = document.getElementById("chat-reply-draft");
+  const replyAuthor = document.getElementById("chat-reply-author");
+  const replyExcerpt = document.getElementById("chat-reply-excerpt");
+  const clearReply = document.getElementById("chat-clear-reply");
+  const unreadBadge = document.getElementById("chat-unread");
+  const tools = document.getElementById("chat-tools");
+  const clearChat = document.getElementById("chat-clear");
+  const messageMenu = document.getElementById("chat-message-menu");
+  const replyAction = document.getElementById("chat-reply-action");
+  const deleteMe = document.getElementById("chat-delete-me");
+  const deleteEveryone = document.getElementById("chat-delete-everyone");
+  const selectionBar = document.getElementById("chat-selection-bar");
+  const selectionCount = document.getElementById("chat-selection-count");
+  const bulkDeleteMe = document.getElementById("chat-bulk-delete-me");
+  const bulkCopy = document.getElementById("chat-bulk-copy");
+  const bulkDeleteEveryone = document.getElementById("chat-bulk-delete-everyone");
+  const cancelSelection = document.getElementById("chat-cancel-selection");
+  const searchDialog = document.getElementById("chat-search-dialog");
+  const searchTitle = document.getElementById("chat-search-title");
+  const searchForm = document.getElementById("chat-search-form");
+  const searchInput = document.getElementById("chat-search-input");
+  const searchFeedback = document.getElementById("chat-search-feedback");
+  const searchResults = document.getElementById("chat-search-results");
+  const searchOlder = document.getElementById("chat-search-older");
+  const viewerId = currentUserId;
   let firstId;
   let lastId;
   let loading = false;
@@ -100,6 +126,345 @@ function setupProjectChat(listingId, listingRequest) {
     return objectUrl;
   }
 
+  let followSentMessage = false;
+  let seekUnread = false;
+  let lastMarked = 0;
+  let marking = false;
+  let unreadRequest = 0;
+  let readByOthersThrough = 0;
+  let replyToId = null;
+  let selectedMessage;
+  let selecting = false;
+  let deletingSelection = false;
+  const selection = new Map();
+  const maxSelection = 100;
+  let clearedThrough = 0;
+  const removedIds = new Set();
+  let searchFiles = false;
+  let searchBefore;
+  let searchTerm = "";
+  let searchRequest = 0;
+
+  function isRemoved(id) {
+    return id <= clearedThrough || removedIds.has(id);
+  }
+
+  function syncSelectionRow(row) {
+    const checkbox = row.querySelector(".chat-message-select");
+    const checked = selection.has(Number(row.dataset.messageId));
+    checkbox.hidden = !selecting;
+    checkbox.checked = checked;
+    checkbox.disabled = deletingSelection;
+    row.classList.toggle("chat-message-selectable", selecting);
+    row.classList.toggle("chat-message-selected", selecting && checked);
+  }
+
+  function syncSelection() {
+    const count = selection.size;
+    selectionBar.hidden = !selecting;
+    selectionCount.textContent = `${count} selected`;
+    bulkCopy.disabled = deletingSelection || !count;
+    bulkDeleteMe.disabled = deletingSelection || !count;
+    bulkDeleteEveryone.hidden = !count || includesTeammateMessage();
+    bulkDeleteEveryone.disabled = deletingSelection;
+    cancelSelection.disabled = deletingSelection;
+    for (const row of section.querySelectorAll("[data-message-id]")) syncSelectionRow(row);
+  }
+
+  function includesTeammateMessage() {
+    return [...selection.values()].some(message => message.user_id !== viewerId);
+  }
+
+  function toggleSelected(message) {
+    if (deletingSelection || isRemoved(message.id)) return;
+    if (selection.has(message.id)) selection.delete(message.id);
+    else if (selection.size < maxSelection) selection.set(message.id, message);
+    else feedback.textContent = `Select up to ${maxSelection} messages at a time.`;
+    syncSelection();
+  }
+
+  function stopSelection() {
+    selection.clear();
+    selecting = false;
+    syncSelection();
+  }
+
+  function startSelection() {
+    tools.open = false;
+    selecting = true;
+    syncSelection();
+  }
+
+  function applyVisibility() {
+    for (const row of section.querySelectorAll("[data-message-id]")) {
+      if (isRemoved(Number(row.dataset.messageId))) row.remove();
+    }
+    for (const quote of section.querySelectorAll("[data-reply-id]")) {
+      if (isRemoved(Number(quote.dataset.replyId))) quote.remove();
+    }
+    if (replyToId !== null && isRemoved(replyToId)) resetReply();
+    if (messageMenu.open && selectedMessage && isRemoved(selectedMessage.id)) messageMenu.close();
+    let selectionChanged = false;
+    for (const id of selection.keys()) {
+      if (isRemoved(id)) selectionChanged = selection.delete(id) || selectionChanged;
+    }
+    if (selectionChanged) syncSelection();
+    firstId = list.firstElementChild ? Number(list.firstElementChild.dataset.messageId) : undefined;
+    if (!firstId) older.classList.add("hidden");
+  }
+
+  document.getElementById("chat-select-messages").addEventListener("click", () => {
+    startSelection();
+    list.querySelector(".chat-message-select")?.focus();
+  });
+  document.getElementById("chat-select-message").addEventListener("click", () => {
+    if (!selectedMessage || revoked) return;
+    const message = selectedMessage;
+    messageMenu.close();
+    if (searchDialog.open) searchDialog.close();
+    startSelection();
+    if (!selection.has(message.id)) toggleSelected(message);
+    const row = list.querySelector(`[data-message-id="${message.id}"]`);
+    (row?.querySelector(".chat-message-select") || cancelSelection).focus();
+  });
+  cancelSelection.addEventListener("click", () => {
+    stopSelection();
+    tools.querySelector("summary").focus();
+  });
+
+  async function copyMessages(messages) {
+    const ordered = [...messages].sort((first, second) => first.id - second.id);
+    const text = ordered.map(message => [message.body, message.attachments?.map(attachment => attachment.original_name).join(", ")].filter(Boolean).join("\n"))
+      .join("\n\n");
+    const status = searchDialog.open ? searchFeedback : feedback;
+    try {
+      await navigator.clipboard.writeText(text);
+      status.textContent = ordered.length === 1 ? "Message copied." : `${ordered.length} messages copied.`;
+    } catch {
+      status.textContent = "Could not copy to the clipboard.";
+    }
+  }
+
+  document.getElementById("chat-copy-message").addEventListener("click", () => {
+    if (!selectedMessage || isRemoved(selectedMessage.id)) return;
+    copyMessages([selectedMessage]);
+    messageMenu.close();
+  });
+  bulkCopy.addEventListener("click", () => {
+    if (selection.size && !deletingSelection) copyMessages(selection.values());
+  });
+
+  async function deleteSelection(scope) {
+    if (!selection.size || deletingSelection || revoked) return;
+    if (scope === "everyone" && (includesTeammateMessage() ||
+        !confirm(`Delete ${selection.size} selected messages for everyone?`))) return;
+    const messageIds = [...selection.keys()];
+    deletingSelection = true;
+    feedback.textContent = "";
+    syncSelection();
+    try {
+      await listingRequest(`${endpoint}/bulk-delete`, {
+        method: "POST", body: { message_ids: messageIds, scope }
+      });
+      for (const id of messageIds) removedIds.add(id);
+      stopSelection();
+      applyVisibility();
+      tools.querySelector("summary").focus();
+      updateUnreadBadge().catch(showError);
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      deletingSelection = false;
+      syncSelection();
+    }
+  }
+  bulkDeleteMe.addEventListener("click", () => deleteSelection("me"));
+  bulkDeleteEveryone.addEventListener("click", () => deleteSelection("everyone"));
+
+  function resetReply() {
+    replyToId = null;
+    replyDraft.hidden = true;
+    replyAuthor.textContent = "";
+    replyExcerpt.textContent = "";
+  }
+
+  replyAction.addEventListener("click", () => {
+    if (!selectedMessage || submit.disabled || revoked) return;
+    const message = selectedMessage;
+    const author = message.user_id === viewerId ? "You" : message.full_name;
+    replyToId = message.id;
+    replyAuthor.textContent = `Replying to ${author}`;
+    replyExcerpt.textContent = message.body || message.attachments?.map(attachment => attachment.original_name).join(", ");
+    messageMenu.close();
+    if (searchDialog.open) searchDialog.close();
+    replyDraft.hidden = false;
+    body.focus();
+  });
+
+  async function deleteMessage(scope) {
+    if (!selectedMessage || revoked || deleteMe.disabled) return;
+    if (scope === "everyone" && !confirm("Delete this message for everyone?")) return;
+    const id = selectedMessage.id;
+    deleteMe.disabled = true;
+    deleteEveryone.disabled = true;
+    try {
+      await listingRequest(`${endpoint}/${id}?scope=${scope}`, { method: "DELETE" });
+      removedIds.add(id);
+      applyVisibility();
+      updateUnreadBadge().catch(showError);
+    } catch (error) {
+      messageMenu.close();
+      (searchDialog.open ? searchFeedback : feedback).textContent = error.message;
+    } finally {
+      deleteMe.disabled = false;
+      deleteEveryone.disabled = false;
+    }
+  }
+  deleteMe.addEventListener("click", () => deleteMessage("me"));
+  deleteEveryone.addEventListener("click", () => deleteMessage("everyone"));
+
+  clearChat.addEventListener("click", async () => {
+    tools.open = false;
+    if (!confirm("Clear the current chat history for you?")) return;
+    clearChat.disabled = true;
+    try {
+      const result = await listingRequest(endpoint, { method: "DELETE" });
+      clearedThrough = Math.max(clearedThrough, result.cleared_through);
+      applyVisibility();
+      feedback.textContent = "Chat cleared for you.";
+      updateUnreadBadge().catch(showError);
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      clearChat.disabled = false;
+    }
+  });
+
+  async function searchMessages(more = false) {
+    const request = ++searchRequest;
+    if (!more) {
+      searchTerm = searchInput.value.trim();
+      searchBefore = undefined;
+      searchResults.replaceChildren();
+    }
+    searchFeedback.textContent = "Searching…";
+    searchOlder.hidden = true;
+    const query = new URLSearchParams({ q: searchTerm, files_only: String(searchFiles) });
+    if (more && searchBefore) query.set("before", searchBefore);
+    try {
+      const messages = await listingRequest(`${endpoint}?${query}`);
+      if (request !== searchRequest || !searchDialog.open) return;
+      searchBefore = messages[0]?.id;
+      searchResults.append(...messages.reverse().filter(message => !isRemoved(message.id)).map(renderMessage));
+      applyVisibility();
+      searchOlder.hidden = messages.length < 50;
+      searchFeedback.textContent = searchResults.childElementCount ? "" : "No matches found.";
+    } catch (error) {
+      if (request === searchRequest) searchFeedback.textContent = error.message;
+    }
+  }
+
+  function openSearch(filesOnly) {
+    tools.open = false;
+    searchFiles = filesOnly;
+    searchTitle.textContent = filesOnly ? "Find Files" : "Search Messages";
+    searchInput.placeholder = filesOnly ? "Search by filename…" : "Search messages and filenames…";
+    searchInput.value = "";
+    searchResults.replaceChildren();
+    searchFeedback.textContent = "";
+    searchOlder.hidden = true;
+    searchDialog.showModal();
+    searchInput.focus();
+    if (filesOnly) searchMessages();
+  }
+
+  document.getElementById("chat-search").addEventListener("click", () => openSearch(false));
+  document.getElementById("chat-files").addEventListener("click", () => openSearch(true));
+  searchForm.addEventListener("submit", event => {
+    event.preventDefault();
+    searchMessages();
+  });
+  searchOlder.addEventListener("click", () => searchMessages(true));
+  searchDialog.addEventListener("close", () => {
+    searchRequest++;
+    searchResults.replaceChildren();
+  });
+  document.addEventListener("click", event => {
+    if (tools.open && !tools.contains(event.target)) tools.open = false;
+  });
+  tools.addEventListener("keydown", event => {
+    if (event.key === "Escape" && tools.open) {
+      tools.open = false;
+      tools.querySelector("summary").focus();
+    }
+  });
+
+  clearReply.addEventListener("click", () => {
+    resetReply();
+    body.focus();
+  });
+
+  function updateReceipt(receipt, messageId) {
+    const read = messageId <= readByOthersThrough;
+    const label = read ? "Read by a teammate" : "Sent";
+    receipt.classList.toggle("chat-receipt-read", read);
+    receipt.setAttribute("aria-label", label);
+    receipt.title = label;
+  }
+
+  async function updateUnreadBadge() {
+    const requestId = ++unreadRequest;
+    let visibleFrom = replyToId || Infinity;
+    for (const id of selection.keys()) visibleFrom = Math.min(visibleFrom, id);
+    for (const node of section.querySelectorAll("[data-message-id], [data-reply-id]")) {
+      visibleFrom = Math.min(visibleFrom, Number(node.dataset.messageId || node.dataset.replyId));
+    }
+    const query = Number.isFinite(visibleFrom) ? `?visible_from=${visibleFrom}` : "";
+    const unread = await listingRequest(`${endpoint}/unread${query}`);
+    if (requestId === unreadRequest) {
+      clearedThrough = Math.max(clearedThrough, unread.cleared_through || 0);
+      for (const id of unread.removed_ids || []) removedIds.add(id);
+      applyVisibility();
+      unreadBadge.hidden = unread.count === 0;
+      unreadBadge.textContent = unread.count ? ` (${unread.count})` : "";
+      const readThrough = unread.read_by_others_through || 0;
+      if (readThrough > readByOthersThrough) {
+        readByOthersThrough = readThrough;
+        for (const receipt of section.querySelectorAll(".chat-receipt:not(.chat-receipt-read)")) {
+          updateReceipt(receipt, Number(receipt.closest(".chat-message").dataset.messageId));
+        }
+      }
+    }
+    return unread;
+  }
+
+  async function markVisibleMessages() {
+    if (panel.hidden || document.hidden || loading || marking || revoked || seekUnread ||
+        searchDialog.open || messageMenu.open) return;
+    const bounds = list.getBoundingClientRect();
+    const visibleTop = Math.max(0, bounds.top);
+    const visibleBottom = Math.min(window.innerHeight, bounds.bottom);
+    if (visibleTop >= visibleBottom) return;
+    let row = list.lastElementChild;
+    while (row) {
+      const position = row.getBoundingClientRect();
+      if (position.top < visibleBottom && position.bottom > visibleTop) break;
+      row = row.previousElementSibling;
+    }
+    const messageId = Number(row?.dataset.messageId);
+    if (!(messageId > lastMarked)) return;
+    marking = true;
+    try {
+      await listingRequest(`${endpoint}/read`, { method: "PUT", body: { message_id: messageId } });
+      lastMarked = messageId;
+      await updateUnreadBadge();
+    } catch (error) {
+      showError(error);
+    } finally {
+      marking = false;
+    }
+  }
+
   function showError(error) {
     if ([401, 403, 404].includes(error.status)) {
       revoked = true;
@@ -113,7 +478,7 @@ function setupProjectChat(listingId, listingRequest) {
   }
 
   function buildAvatar(message, hue) {
-    const wrap = document.createElement("div");
+    const wrap = document.createElement("a");
     wrap.className = "chat-avatar";
     wrap.style.backgroundColor = `hsl(${hue}, 68%, 42%)`;
 
@@ -306,41 +671,73 @@ function setupProjectChat(listingId, listingRequest) {
     const isOwn = currentUserId !== null && Number(message.user_id) === Number(currentUserId);
 
     const row = document.createElement("li");
-    row.className = `chat-item${isOwn ? " chat-item-own" : ""}`;
-
+    row.dataset.messageId = message.id;
+    const displayName = isOwn ? "You" : message.full_name;
+    const profileUrl = isOwn ? "profile/profile.html" :
+      `profile/member.html?listing=${listingId}&user=${message.user_id}&view=chat`;
+    row.className = "chat-message";
+    row.classList.toggle("chat-message-own", isOwn);
+    row.style.setProperty("--project-avatar-color", PROJECT_AVATAR_COLORS[message.user_id % PROJECT_AVATAR_COLORS.length]);
     const avatar = buildAvatar(message, hue);
+    avatar.href = profileUrl;
+    avatar.setAttribute("aria-label", `Open profile for ${displayName}`);
     const bubble = document.createElement("div");
     bubble.className = "chat-bubble";
-    bubble.style.setProperty("--chat-user-color", `hsl(${hue}, 72%, 44%)`);
-    bubble.style.setProperty("--chat-user-tint", `hsla(${hue}, 78%, 52%, 0.1)`);
-
     const header = document.createElement("div");
     header.className = "chat-message-header";
-
-    const author = document.createElement("strong");
-    author.className = "chat-author";
-    author.textContent = message.full_name;
-    author.style.color = `hsl(${hue}, 72%, 42%)`;
-
+    const author = document.createElement("a");
+    author.href = profileUrl;
+    author.textContent = displayName;
+    const time = document.createElement("time");
+    const timestamp = message.created_at;
+    time.dateTime = /(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) ? timestamp : timestamp + "Z";
+    const date = new Date(time.dateTime);
+    time.textContent = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    time.title = date.toLocaleString();
+    author.style.color = `hsl(${hue}, 70%, 52%)`;
     const lock = document.createElement("span");
     lock.className = "chat-msg-lock";
     lock.textContent = message.encrypted ? "🔒" : "";
     lock.title = message.encrypted ? "Encrypted at rest" : "Legacy plaintext";
 
-    const time = document.createElement("time");
-    const timestamp = message.created_at;
-    time.dateTime = /(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) ? timestamp : timestamp + "Z";
-    time.textContent = new Date(time.dateTime).toLocaleString();
-
     header.append(author, lock, time);
-    bubble.appendChild(header);
-
+    if (isOwn) {
+      const receipt = document.createElement("span");
+      receipt.className = "chat-receipt";
+      receipt.setAttribute("role", "img");
+      receipt.textContent = "✓";
+      updateReceipt(receipt, message.id);
+      header.append(receipt);
+    }
+    const options = document.createElement("button");
+    options.type = "button";
+    options.className = "chat-more-button chat-message-options";
+    options.textContent = "⋯";
+    options.setAttribute("aria-label", `Options for message from ${displayName}`);
+    options.setAttribute("aria-haspopup", "dialog");
+    options.addEventListener("click", () => {
+      selectedMessage = message;
+      deleteEveryone.hidden = !isOwn;
+      messageMenu.showModal();
+    });
+    header.append(options);
+    bubble.append(header);
+    if (message.reply_to) {
+      const quoted = document.createElement("div");
+      quoted.className = "chat-quoted-message";
+      quoted.dataset.replyId = message.reply_to.id;
+      const quotedAuthor = document.createElement("strong");
+      quotedAuthor.textContent = message.reply_to.user_id === viewerId ? "You" : message.reply_to.full_name;
+      const quotedExcerpt = document.createElement("span");
+      quotedExcerpt.textContent = message.reply_to.excerpt;
+      quoted.append(quotedAuthor, quotedExcerpt);
+      bubble.append(quoted);
+    }
     if (message.body) {
       const text = document.createElement("p");
       text.textContent = message.body;
-      bubble.appendChild(text);
+      bubble.append(text);
     }
-
     if (Array.isArray(message.attachments) && message.attachments.length > 0) {
       const attList = document.createElement("div");
       attList.className = "chat-attachments-list";
@@ -348,7 +745,16 @@ function setupProjectChat(listingId, listingRequest) {
       bubble.appendChild(attList);
     }
 
-    row.append(avatar, bubble);
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "chat-message-select";
+    checkbox.setAttribute("aria-label", `Select message from ${displayName}`);
+    checkbox.addEventListener("change", () => toggleSelected(message));
+    row.addEventListener("click", event => {
+      if (selecting && !event.target.closest("a, button, input")) toggleSelected(message);
+    });
+    row.append(checkbox, avatar, bubble);
+    syncSelectionRow(row);
     return row;
   }
 
@@ -377,9 +783,10 @@ function setupProjectChat(listingId, listingRequest) {
     });
   }
 
-  async function uploadMessageWithFiles(messageText, filesToUpload) {
+  async function uploadMessageWithFiles(messageText, filesToUpload, replyId = null) {
     const formData = new FormData();
     formData.append("body", messageText);
+    if (replyId !== null) formData.append("reply_to_id", replyId);
     filesToUpload.forEach(file => formData.append("files", file));
 
     const token = getAuthToken();
@@ -411,9 +818,9 @@ function setupProjectChat(listingId, listingRequest) {
     body.style.height = `${Math.min(body.scrollHeight, 120)}px`;
   });
   body?.addEventListener("keydown", e => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
-      form.requestSubmit();
+      if (!e.repeat) form.requestSubmit();
     }
   });
 
@@ -520,9 +927,11 @@ function setupProjectChat(listingId, listingRequest) {
         const voiceFile = new File([blob], `voice-${Date.now()}.${ext}`, { type: actualMime });
         if (submit) submit.disabled = true;
         try {
-          await uploadMessageWithFiles(body.value.trim(), [voiceFile]);
+          await uploadMessageWithFiles(body.value.trim(), [voiceFile], replyToId);
           body.value = "";
           body.style.height = "auto";
+          resetReply();
+          followSentMessage = true;
           await load();
         } catch (error) {
           showError(error);
@@ -567,30 +976,66 @@ function setupProjectChat(listingId, listingRequest) {
     if (loading || revoked) return;
     loading = true;
     older.disabled = true;
-    const cursor = previous ? `?before=${firstId}` : lastId ? `?after=${lastId}` : "";
     try {
+      const opening = !previous && seekUnread;
+      const firstUnread = opening ? (await updateUnreadBadge()).first_unread_id : null;
+      let anchor = null;
+      let fromUnread = false;
+      if (opening) {
+        seekUnread = false;
+        list.querySelector(".chat-first-unread")?.classList.remove("chat-first-unread");
+        if (firstUnread) {
+          anchor = list.querySelector(`[data-message-id="${firstUnread}"]`);
+          fromUnread = !anchor;
+        }
+      }
+      const cursor = previous ? `?before=${firstId}` :
+        fromUnread ? `?after=${firstUnread - 1}` : lastId ? `?after=${lastId}` : "";
       const messages = await listingRequest(endpoint + cursor);
-      const rows = messages.map(renderMessage);
+      if (fromUnread) {
+        list.replaceChildren();
+        firstId = undefined;
+        lastId = undefined;
+      }
+      const rows = messages.filter(message => !isRemoved(message.id)).map(renderMessage);
       if (previous) {
         const height = list.scrollHeight;
         list.prepend(...rows);
         list.scrollTop += list.scrollHeight - height;
       } else {
-        const atBottom = list.scrollHeight - list.clientHeight - list.scrollTop < 40;
+        const atBottom = !firstId || followSentMessage ||
+          list.scrollHeight - list.clientHeight - list.scrollTop < 40;
         list.append(...rows);
-        if (atBottom) list.scrollTop = list.scrollHeight;
+        if (!firstUnread && atBottom && !panel.hidden) {
+          list.scrollTop = list.scrollHeight;
+          if (messages.length) followSentMessage = false;
+        }
+        if (!firstId && panel.hidden && messages.length) followSentMessage = true;
       }
       if (messages.length) {
         if (!firstId || previous) firstId = messages[0].id;
         if (!previous) lastId = messages.at(-1).id;
       }
-      if (previous || !cursor) older.classList.toggle("hidden", messages.length < 50);
-      feedback.textContent = firstId ? "" : "No messages yet.";
+      if (fromUnread) older.classList.toggle("hidden", !firstId || firstId === 1);
+      else if (previous || !cursor) older.classList.toggle("hidden", messages.length < 50);
+      if (firstUnread && !panel.hidden) {
+        anchor ||= list.querySelector(`[data-message-id="${firstUnread}"]`);
+        if (anchor) {
+          anchor.classList.add("chat-first-unread");
+          list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top;
+          followSentMessage = false;
+        }
+      }
+      applyVisibility();
+      if (!opening && !previous) {
+        updateUnreadBadge().catch(showError);
+      }
     } catch (error) {
       showError(error);
     } finally {
       loading = false;
       older.disabled = false;
+      markVisibleMessages();
     }
   }
 
@@ -603,17 +1048,20 @@ function setupProjectChat(listingId, listingRequest) {
     feedback.textContent = "";
     try {
       if (pendingFiles.length > 0) {
-        await uploadMessageWithFiles(message, pendingFiles);
+        await uploadMessageWithFiles(message, pendingFiles, replyToId);
         pendingFiles = [];
         renderPendingFiles();
       } else {
-        await listingRequest(endpoint, { method: "POST", body: { body: message } });
+        await listingRequest(endpoint, { method: "POST", body: { body: message, reply_to_id: replyToId } });
       }
       body.value = "";
       body.style.height = "auto";
+      resetReply();
+      followSentMessage = true;
       await load();
     } catch (error) {
-      showError(error);
+      if ([401, 403, 404].includes(error.status)) showError(error);
+      else feedback.textContent = `Not sent. ${error.message}`;
     } finally {
       if (submit) submit.disabled = false;
       body.readOnly = false;
@@ -621,10 +1069,19 @@ function setupProjectChat(listingId, listingRequest) {
   });
 
   older.addEventListener("click", () => load(true));
+  list.addEventListener("scroll", markVisibleMessages);
   section.classList.remove("hidden");
-  load();
-  window.addEventListener("focus", () => load());
-  window.setInterval(() => {
-    if (!document.hidden) load();
-  }, 3000);
+  function refresh() {
+    if (document.hidden || revoked) return;
+    if (panel.hidden) updateUnreadBadge().catch(showError);
+    else load();
+  }
+  window.addEventListener("focus", refresh);
+  window.addEventListener("scroll", markVisibleMessages, { passive: true });
+  window.setInterval(refresh, 3000);
+  refresh();
+  return () => {
+    seekUnread = true;
+    refresh();
+  };
 }

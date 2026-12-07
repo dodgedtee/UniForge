@@ -241,6 +241,30 @@ class ApplicationHistory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ListingPinnedLinks(Base):
+    __tablename__ = "listing_pinned_links"
+
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True)
+    figma: Mapped[str] = mapped_column(String(2048), default="")
+    docs: Mapped[str] = mapped_column(String(2048), default="")
+
+
+class ListingChatRead(Base):
+    __tablename__ = "listing_chat_reads"
+
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    last_message_id: Mapped[int] = mapped_column(Integer)
+
+
+class ListingChatClear(Base):
+    __tablename__ = "listing_chat_clears"
+
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    through_id: Mapped[int] = mapped_column(Integer)
+
+
 class ListingMessage(Base):
     __tablename__ = "listing_messages"
 
@@ -255,6 +279,9 @@ class ListingMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     user: Mapped["User"] = relationship()
+    reply: Mapped["ListingMessageReply | None"] = relationship(
+        foreign_keys="ListingMessageReply.message_id", cascade="all, delete-orphan"
+    )
     attachments: Mapped[list["MessageAttachment"]] = relationship(
         back_populates="message", cascade="all, delete-orphan", lazy="selectin"
     )
@@ -279,6 +306,30 @@ class MessageAttachment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     message: Mapped["ListingMessage"] = relationship(back_populates="attachments")
+
+class ListingMessageReply(Base):
+    __tablename__ = "listing_message_replies"
+
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("listing_messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    original_id: Mapped[int] = mapped_column(
+        ForeignKey("listing_messages.id", ondelete="CASCADE"), index=True
+    )
+    original: Mapped["ListingMessage"] = relationship(foreign_keys=[original_id])
+
+
+class ListingMessageHidden(Base):
+    __tablename__ = "listing_message_hidden"
+
+    message_id: Mapped[int] = mapped_column(ForeignKey("listing_messages.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+
+
+class ListingMessageDeleted(Base):
+    __tablename__ = "listing_message_deleted"
+
+    message_id: Mapped[int] = mapped_column(ForeignKey("listing_messages.id", ondelete="CASCADE"), primary_key=True)
 
 
 class ListingLike(Base):

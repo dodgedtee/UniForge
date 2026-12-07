@@ -931,13 +931,14 @@ def test_encrypted_chat_avatars_and_media_attachments(client: TestClient, tmp_pa
     uploaded = client.post(
         f"/api/listings/{listing_id}/messages/upload",
         headers=h_member,
-        data={"body": "Sharing voice note and notes"},
+        data={"body": "Sharing voice note and notes", "reply_to_id": msg_id},
         files=[
             ("files", ("notes.txt", doc_bytes, "text/plain")),
             ("files", ("voice.ogg", audio_bytes, "audio/ogg")),
         ],
     )
     assert uploaded.status_code == 201
+    assert uploaded.json()["reply_to"]["excerpt"] == "Secret sprint plan"
     att_list = uploaded.json()["attachments"]
     assert len(att_list) == 2
     assert {a["media_kind"] for a in att_list} == {"file", "audio"}
@@ -968,6 +969,27 @@ def test_encrypted_chat_avatars_and_media_attachments(client: TestClient, tmp_pa
 
     dl_outsider = client.get(txt_att["url"], headers=h_outsider)
     assert dl_outsider.status_code == 403
+
+    messages = f"/api/listings/{listing_id}/messages"
+    assert client.get(messages, headers=h_member, params={"q": "SECRET SPRINT"}).json()[0]["id"] == msg_id
+    files = client.get(messages, headers=h_owner, params={"q": "notes.txt", "files_only": True})
+    assert [message["id"] for message in files.json()] == [uploaded.json()["id"]]
+
+    assert client.get(f"{messages}/unread", headers=h_member).json()["first_unread_id"] == msg_id
+    assert client.put(f"{messages}/read", headers=h_member, json={"message_id": msg_id}).status_code == 204
+    assert client.get(f"{messages}/unread", headers=h_owner).json()["read_by_others_through"] == msg_id
+
+    upload_id = uploaded.json()["id"]
+    mixed_delete = client.post(
+        f"{messages}/bulk-delete", headers=h_owner,
+        json={"message_ids": [msg_id, upload_id], "scope": "everyone"},
+    )
+    assert mixed_delete.status_code == 403
+    assert client.delete(f"{messages}/{upload_id}", headers=h_owner).status_code == 204
+    assert client.get(txt_att["url"], headers=h_owner).status_code == 404
+    assert client.get(txt_att["url"], headers=h_member).status_code == 200
+    assert client.delete(f"{messages}/{upload_id}?scope=everyone", headers=h_member).status_code == 204
+    assert client.get(txt_att["url"], headers=h_member).status_code == 404
 
 
 

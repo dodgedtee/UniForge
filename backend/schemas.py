@@ -4,7 +4,8 @@ import json
 import re
 import unicodedata
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -309,6 +310,7 @@ class ListingUpdate(BaseModel):
 
 
 class ListingMember(BaseModel):
+    avatar_url: str = ""
     user_id: int
     full_name: str
     role: str
@@ -324,6 +326,38 @@ class ListingTitleHistoryEntry(BaseModel):
     new_title: str
     changed_at: datetime
 
+class PinnedLinks(BaseModel):
+    github: str = Field(default="", max_length=255)
+    figma: str = Field(default="", max_length=2048)
+    docs: str = Field(default="", max_length=2048)
+
+    @field_validator("github")
+    @classmethod
+    def validate_github(cls, value: str) -> str:
+        return _validate_https_host(value, ("github.com", "www.github.com"), "GitHub")
+
+    @field_validator("figma")
+    @classmethod
+    def validate_figma(cls, value: str) -> str:
+        return _validate_https_host(value, ("figma.com", "www.figma.com"), "Figma")
+
+    @field_validator("docs")
+    @classmethod
+    def validate_docs(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        url = urlsplit(value)
+        if (url.scheme != "https" or not url.hostname or url.username is not None or
+                url.password is not None or "\\" in value or any(char.isspace() for char in value)):
+            raise ValueError("Documents URL must be a valid HTTPS link.")
+        return value
+
+
+class PinnedLinkExtras(BaseModel):
+    figma: str = ""
+    docs: str = ""
+
 
 class ListingResponse(BaseModel):
     id: int
@@ -337,6 +371,7 @@ class ListingResponse(BaseModel):
     roles: list[str]
     tech: list[str]
     github: str
+    pinned_links: PinnedLinkExtras | None = None
     contributors_count: int
     team_current: int | None
     team_max: int | None
@@ -367,6 +402,17 @@ class ContributionResponse(BaseModel):
     note: str
     status: str
     created_at: datetime
+
+
+class ListingMemberProfile(BaseModel):
+    full_name: str
+    university: str
+    role: str
+    about: str
+    skills: list[str]
+    github: str
+    linkedin: str
+    telegram: str
 
 
 class ApplicationReview(BaseModel):
@@ -409,6 +455,7 @@ class GitHubExtractResponse(BaseModel):
 
 
 class MessageCreate(BaseModel):
+    reply_to_id: int | None = Field(default=None, gt=0)
     body: str = Field(min_length=1, max_length=2000)
 
     @field_validator("body")
@@ -429,7 +476,15 @@ class MessageAttachmentResponse(BaseModel):
     url: str
 
 
+class MessageReplyPreview(BaseModel):
+    id: int
+    user_id: int
+    full_name: str
+    excerpt: str
+
+
 class MessageResponse(BaseModel):
+    reply_to: MessageReplyPreview | None = None
     id: int
     user_id: int
     full_name: str
@@ -438,3 +493,20 @@ class MessageResponse(BaseModel):
     encrypted: bool = True
     attachments: list[MessageAttachmentResponse] = Field(default_factory=list)
     created_at: datetime
+
+
+class ChatReadUpdate(BaseModel):
+    message_id: int = Field(gt=0)
+
+
+class ChatBulkDelete(BaseModel):
+    message_ids: list[Annotated[int, Field(gt=0)]] = Field(min_length=1, max_length=100)
+    scope: Literal["me", "everyone"] = "me"
+
+
+class ChatUnread(BaseModel):
+    count: int
+    first_unread_id: int | None
+    read_by_others_through: int = 0
+    cleared_through: int = 0
+    removed_ids: list[int] = Field(default_factory=list)

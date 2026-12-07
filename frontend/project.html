@@ -6,7 +6,7 @@
   <title>Project Details — UniForge</title>
   <link rel="stylesheet" href="style.css?v=20261207b">
   <link rel="stylesheet" href="explore.css?v=20261207b">
-  <link rel="stylesheet" href="project.css?v=20261207b">
+  <link rel="stylesheet" href="project.css?v=20261207c">
 </head>
 <body class="explore-body">
   <!-- Navigation Bar -->
@@ -125,6 +125,7 @@
               <button type="button" class="btn btn-primary btn-sm" data-owner-save="desc">Save</button>
             </div>
           </div>
+          <button type="button" class="btn btn-primary project-primary-action" id="project-primary-action">Apply to Join</button>
 
           <div class="project-meta-strip">
             <div class="meta-chip">
@@ -180,58 +181,144 @@
           </div>
         </header>
 
-        <!-- Detailed Information Cards -->
-        <section class="project-info-card">
-          <div class="project-card-header">
-            <h2 class="info-section-title" id="about-heading">About This Project</h2>
-            <button type="button" class="inline-edit-trigger hidden" data-owner-edit="overview" aria-label="Edit overview">Edit</button>
-          </div>
-          <p class="info-paragraph" id="project-overview"></p>
-          <div class="inline-editor hidden" id="owner-editor-overview">
-            <textarea id="owner-input-overview" rows="5" maxlength="4000" placeholder="Detailed overview"></textarea>
-            <span class="inline-error-msg" id="owner-err-overview"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="overview">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="overview">Save</button>
-            </div>
-          </div>
-        </section>
+        <nav class="project-section-nav" aria-label="Listing sections">
+          <button type="button" data-project-view="overview" aria-pressed="true">Overview</button>
+          <button type="button" data-project-view="team" aria-pressed="false">Team</button>
+          <button type="button" data-project-view="chat" aria-pressed="false" hidden>Chat<span id="chat-unread" hidden></span></button>
+          <button type="button" data-project-view="applications" aria-pressed="false">Applications</button>
+        </nav>
 
-        <section class="project-info-card" id="project-tech-section">
-          <div class="project-card-header">
-            <h2 class="info-section-title">Tech Stack</h2>
-            <div class="project-card-actions">
-              <button type="button" class="inline-edit-trigger hidden" id="btn-sync-github-tech" aria-label="Sync tech stack from GitHub">Sync from GitHub</button>
-              <button type="button" class="inline-edit-trigger hidden" data-owner-edit="tech" aria-label="Edit tech stack">Edit</button>
+        <div class="project-section" data-project-section="overview">
+          <section class="project-info-card">
+            <div class="project-card-header">
+              <h2 class="info-section-title" id="about-heading">About This Project</h2>
+              <button type="button" class="inline-edit-trigger hidden" data-owner-edit="overview" aria-label="Edit overview">Edit</button>
             </div>
-          </div>
-          <p class="form-hint hidden" id="tech-sync-status" role="status"></p>
-          <div class="detail-tags-list" id="project-tech"></div>
-          <div class="inline-editor hidden" id="owner-editor-tech">
-            <div class="choice-chips" id="owner-input-tech" role="group" aria-label="Tech Stack"></div>
-            <span class="inline-error-msg" id="owner-err-tech"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="tech">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="tech">Save</button>
+            <p class="info-paragraph" id="project-overview"></p>
+            <div class="inline-editor hidden" id="owner-editor-overview">
+              <textarea id="owner-input-overview" rows="5" maxlength="4000" placeholder="Detailed overview"></textarea>
+              <span class="inline-error-msg" id="owner-err-overview"></span>
+              <div class="inline-editor-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="overview">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" data-owner-save="overview">Save</button>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <section class="project-info-card hidden" id="project-members-section">
-          <h2>Members</h2>
-          <p id="member-feedback" role="status"></p>
-          <ul id="project-members"></ul>
-        </section>
+          <section class="project-info-card" id="project-tech-section">
+            <div class="project-card-header">
+              <h2 class="info-section-title">Tech Stack</h2>
+              <div class="project-card-actions">
+                <button type="button" class="inline-edit-trigger hidden" id="btn-sync-github-tech" aria-label="Sync tech stack from GitHub">Sync from GitHub</button>
+                <button type="button" class="inline-edit-trigger hidden" data-owner-edit="tech" aria-label="Edit tech stack">Edit</button>
+              </div>
+            </div>
+            <p class="form-hint hidden" id="tech-sync-status" role="status"></p>
+            <div class="detail-tags-list" id="project-tech"></div>
+            <div class="inline-editor hidden" id="owner-editor-tech">
+              <div class="choice-chips" id="owner-input-tech" role="group" aria-label="Tech Stack"></div>
+              <span class="inline-error-msg" id="owner-err-tech"></span>
+              <div class="inline-editor-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="tech">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" data-owner-save="tech">Save</button>
+              </div>
+            </div>
+          </section>
 
-        <section class="project-info-card hidden" id="project-chat" aria-labelledby="project-chat-title">
-          <div class="chat-header-row">
-            <h2 id="project-chat-title">Project Chat</h2>
-            <span class="chat-encrypted-badge" title="Messages and files are encrypted at rest with AES-256-GCM">🔒 Encrypted</span>
+          <section class="project-info-card hidden" id="project-roles-section">
+            <div class="project-card-header">
+              <h2 class="info-section-title">Open Roles Needed</h2>
+              <button type="button" class="inline-edit-trigger hidden" data-owner-edit="roles" aria-label="Edit roles needed">Edit</button>
+            </div>
+            <div class="detail-tags-list" id="project-roles"></div>
+            <div class="inline-editor hidden" id="owner-editor-roles">
+              <div class="choice-chips" id="owner-input-roles" role="group" aria-label="Roles Needed"></div>
+              <span class="inline-error-msg" id="owner-err-roles"></span>
+              <div class="inline-editor-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="roles">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" data-owner-save="roles">Save</button>
+              </div>
+            </div>
+          </section>
+          <section class="project-info-card" id="project-pinned-links" hidden>
+            <div class="project-pinned-heading">
+              <h2 class="info-section-title">Pinned Links</h2>
+              <button type="button" class="btn btn-secondary" id="project-edit-links" hidden>Edit Links</button>
+            </div>
+            <div class="project-pinned-list" id="project-link-list"></div>
+            <p id="project-link-empty" hidden>No links pinned yet.</p>
+            <form id="project-link-form" hidden>
+              <label for="project-link-github">GitHub</label>
+              <input class="form-input" id="project-link-github" name="github" type="url" placeholder="https://github.com/…">
+              <label for="project-link-figma">Figma</label>
+              <input class="form-input" id="project-link-figma" name="figma" type="url" placeholder="https://www.figma.com/…">
+              <label for="project-link-docs">Documents</label>
+              <input class="form-input" id="project-link-docs" name="docs" type="url" placeholder="https://…">
+              <div class="project-pinned-list">
+                <button type="submit" class="btn btn-primary">Save Links</button>
+                <button type="button" class="btn btn-secondary" id="project-cancel-links">Cancel</button>
+              </div>
+            </form>
+            <p id="project-link-feedback" role="status"></p>
+          </section>
+          <div class="project-overview-actions" id="project-overview-actions" hidden>
+            <button type="button" class="btn btn-primary" id="project-overview-action">Apply to Join</button>
           </div>
-          <button id="chat-older" type="button" class="btn btn-secondary hidden">Load Older Messages</button>
-          <ol id="chat-messages" aria-label="Project chat messages" tabindex="0"></ol>
-          <p id="chat-feedback" role="status"></p>
+        </div>
+
+        <div class="project-section" data-project-section="team" hidden>
+          <section class="project-info-card hidden" id="project-members-section">
+            <h2 class="info-section-title">Team Members</h2>
+            <p id="member-feedback" role="status"></p>
+            <ul id="project-members"></ul>
+          </section>
+
+        </div>
+
+        <div class="project-section" data-project-section="chat" hidden>
+          <section class="project-chat-screen hidden" id="project-chat" aria-labelledby="project-chat-title">
+            <header class="project-chat-header">
+              <h2 id="project-chat-title">Project Chat</h2>
+              <span class="chat-encrypted-badge" title="Messages and files are encrypted at rest with AES-256-GCM">&#128274; Encrypted</span>
+              <div class="chat-header-actions">
+                <button id="chat-older" type="button" class="btn btn-secondary hidden">Load Older Messages</button>
+                <details id="chat-tools" class="chat-tools">
+                  <summary class="btn chat-more-button" aria-label="Chat options">⋯</summary>
+                  <div class="chat-tools-menu">
+                    <button type="button" id="chat-search">Search messages</button>
+                    <button type="button" id="chat-files">Find files</button>
+                    <button type="button" id="chat-select-messages">Select messages</button>
+                    <button type="button" id="chat-clear" class="chat-delete-action">Clear chat for me</button>
+                  </div>
+                </details>
+              </div>
+              <div class="chat-selection-bar" id="chat-selection-bar" hidden>
+                <span id="chat-selection-count" role="status"></span>
+                <button type="button" class="btn btn-secondary" id="chat-bulk-copy">Copy</button>
+                <button type="button" class="btn btn-secondary chat-delete-action" id="chat-bulk-delete-me">Delete for me</button>
+                <button type="button" class="btn btn-secondary chat-delete-action" id="chat-bulk-delete-everyone" hidden>Delete for everyone</button>
+                <button type="button" class="btn btn-secondary" id="chat-cancel-selection">Cancel</button>
+              </div>
+            </header>
+            <div class="chat-history">
+              <div class="chat-wallpaper" aria-hidden="true">
+                <span>✧　☾　♡　☻　✈　✿　☕　☆</span>
+                <span>☻　✈　✧　☕　♡　☾　✿　☆</span>
+                <span>☕　☆　☻　✿　✧　✈　♡　☾</span>
+                <span>♡　✿　☾　☆　☕　☻　✈　✧</span>
+              </div>
+              <ol id="chat-messages" aria-label="Project chat messages" tabindex="0"></ol>
+            </div>
           <form id="chat-form" class="chat-composer-form">
+            <p id="chat-feedback" role="status"></p>
+              <div class="chat-reply-draft" id="chat-reply-draft" hidden>
+                <div class="chat-quoted-message">
+                  <strong id="chat-reply-author"></strong>
+                  <span id="chat-reply-excerpt"></span>
+                </div>
+                <button type="button" class="btn btn-secondary" id="chat-clear-reply" aria-label="Cancel reply">×</button>
+              </div>
+
             <div id="chat-pending-files" class="chat-pending-files hidden"></div>
 
             <div class="chat-composer-bar" id="chat-idle-bar">
@@ -276,60 +363,93 @@
               </button>
             </div>
           </form>
-        </section>
-
-        <section class="project-info-card hidden" id="project-roles-section">
-          <div class="project-card-header">
-            <h2 class="info-section-title">Open Roles Needed</h2>
-            <button type="button" class="inline-edit-trigger hidden" data-owner-edit="roles" aria-label="Edit roles needed">Edit</button>
-          </div>
-          <div class="detail-tags-list" id="project-roles"></div>
-          <div class="inline-editor hidden" id="owner-editor-roles">
-            <div class="choice-chips" id="owner-input-roles" role="group" aria-label="Roles Needed"></div>
-            <span class="inline-error-msg" id="owner-err-roles"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="roles">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="roles">Save</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- Contribute / Join Section at the End -->
-        <section class="contribute-card" id="contribute-section">
-          <div class="contribute-header">
-            <div>
-              <h2 class="contribute-title" id="contribute-heading">Ready to Contribute?</h2>
-              <p class="contribute-subtitle" id="contribute-subtitle">
-                Send an invite request to register your participation and start counting your contributions toward your student achievements.
-              </p>
-            </div>
-          </div>
-
-          <form class="contribute-form" id="contribute-form">
-            <div class="contribute-fields">
-              <div class="form-group hidden" id="contribute-role-group">
-                <label for="contribute-role">Select Role You Want to Fill</label>
-                <select id="contribute-role" class="form-input"></select>
+            <dialog class="project-member-dialog chat-dialog" id="chat-message-menu" aria-labelledby="chat-message-menu-title">
+              <form method="dialog" class="project-member-dialog-heading">
+                <h2 id="chat-message-menu-title">Message options</h2>
+                <button type="submit" class="btn btn-secondary">Close</button>
+              </form>
+              <div class="chat-dialog-actions">
+                <button type="button" class="btn btn-secondary" id="chat-reply-action">Reply</button>
+                <button type="button" class="btn btn-secondary" id="chat-copy-message">Copy</button>
+                <button type="button" class="btn btn-secondary" id="chat-select-message">Select</button>
+                <button type="button" class="btn btn-secondary chat-delete-action" id="chat-delete-me">Delete for me</button>
+                <button type="button" class="btn btn-secondary chat-delete-action" id="chat-delete-everyone" hidden>Delete for everyone</button>
               </div>
-              <div class="form-group">
-                <label for="contribute-note" id="contribute-note-label">Short Note / GitHub or Portfolio Link (Optional)</label>
-                <textarea id="contribute-note" rows="3" maxlength="1000" class="form-input" placeholder="Share how you'd like to help or link your GitHub profile..."></textarea>
+            </dialog>
+            <dialog class="project-member-dialog chat-dialog" id="chat-search-dialog" aria-labelledby="chat-search-title">
+              <form method="dialog" class="project-member-dialog-heading">
+                <h2 id="chat-search-title"></h2>
+                <button type="submit" class="btn btn-secondary">Close</button>
+              </form>
+              <form id="chat-search-form" class="chat-search-form">
+                <input type="search" class="form-input" id="chat-search-input" aria-label="Search term" maxlength="200">
+                <button type="submit" class="btn btn-primary">Search</button>
+              </form>
+              <p id="chat-search-feedback" role="status"></p>
+              <ol id="chat-search-results" aria-label="Search results"></ol>
+              <button type="button" class="btn btn-secondary" id="chat-search-older" hidden>Show more</button>
+            </dialog>
+          </section>
+        </div>
+
+        <div class="project-section" data-project-section="applications" hidden>
+          <section class="project-info-card" id="project-review" hidden>
+            <h2 class="info-section-title">Applications</h2>
+            <p id="project-review-count"></p>
+            <p id="project-review-feedback" role="status"></p>
+            <ul id="project-review-list"></ul>
+          </section>
+
+          <section class="project-info-card" id="project-application-result" hidden>
+            <h2 class="info-section-title">Your Application</h2>
+            <p id="project-application-status" role="status"></p>
+            <button type="button" class="btn btn-primary" id="project-application-chat" hidden>Open Team Chat</button>
+          </section>
+
+          <section class="contribute-card" id="contribute-section">
+            <div class="contribute-header">
+              <div>
+                <h2 class="contribute-title" id="contribute-heading">Ready to Contribute?</h2>
+                <p class="contribute-subtitle" id="contribute-subtitle">
+                  Send an invite request to register your participation and start counting your contributions toward your student achievements.
+                </p>
               </div>
             </div>
 
-            <div class="contribute-footer">
-              <span class="contribute-status-text" id="contribute-status-text">Verified students &bull; Registers project for future contribution achievements</span>
-              <button type="submit" class="btn btn-primary btn-large contribute-submit-btn" id="btn-contribute">
-                <span>Contribute</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="5" y1="12" x2="19" y2="12"></line>
-                  <polyline points="12 5 19 12 12 19"></polyline>
-                </svg>
-              </button>
-            </div>
+            <form class="contribute-form" id="contribute-form">
+              <div class="contribute-fields">
+                <div class="form-group hidden" id="contribute-role-group">
+                  <label for="contribute-role">Select Role You Want to Fill</label>
+                  <select id="contribute-role" class="form-input"></select>
+                </div>
+                <div class="form-group">
+                  <label for="contribute-note" id="contribute-note-label">Short Note / GitHub or Portfolio Link (Optional)</label>
+                  <textarea id="contribute-note" rows="3" maxlength="1000" class="form-input" placeholder="Share how you'd like to help or link your GitHub profile..."></textarea>
+                </div>
+              </div>
+
+              <div class="contribute-footer">
+                <span class="contribute-status-text" id="contribute-status-text">Verified students &bull; Registers project for future contribution achievements</span>
+                <button type="submit" class="btn btn-primary btn-large contribute-submit-btn" id="btn-contribute">
+                  <span>Contribute</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                  </svg>
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <dialog class="project-member-dialog" id="project-member-dialog" aria-labelledby="project-member-dialog-title">
+          <form method="dialog" class="project-member-dialog-heading">
+            <h2 id="project-member-dialog-title"></h2>
+            <button type="submit" class="btn btn-secondary" id="project-member-dialog-close">Close</button>
           </form>
-        </section>
-
+          <div class="project-member-actions" id="project-member-dialog-actions"></div>
+          <p id="project-member-dialog-feedback" role="status"></p>
+        </dialog>
       </article>
 
       <!-- Not Found State -->
@@ -380,10 +500,9 @@
   <script src="catalog-ui.js?v=20261207b"></script>
   <script src="theme.js?v=20261207b"></script>
   <script src="data.js?v=20261207b"></script>
-  <script src="project-chat.js?v=20261207b"></script>
-  <script src="project.js?v=20261207b"></script>
+  <script src="project-chat.js?v=20261207c"></script>
+  <script src="project.js?v=20261207c"></script>
 
   <script src="avatar-sync.js?v=20261207b"></script>
 </body>
 </html>
-
