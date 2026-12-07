@@ -796,8 +796,14 @@ function setupProfileProjects(publicProfile = null) {
 
     async function refreshProjects(force = true) {
         if (publicProfile) {
-            sharedListings = (publicProfile.owned_listings || []).map(item => ({ ...item, remote: true }));
-            joinedListings = (publicProfile.joined_listings || []).map(item => ({ ...item, remote: true }));
+            sharedListings = (publicProfile.owned_listings || []).map(item => ({
+                ...item,
+                remote: item.remote !== undefined ? item.remote : !publicProfile.demo
+            }));
+            joinedListings = (publicProfile.joined_listings || []).map(item => ({
+                ...item,
+                remote: item.remote !== undefined ? item.remote : !publicProfile.demo
+            }));
             loadError.textContent = "";
             renderProjects();
             return;
@@ -1257,7 +1263,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (requestedId && (!loggedInUser || String(loggedInUser.id) !== String(requestedId))) {
         try {
-            const publicProfile = await auth.apiRequest(`/api/users/${encodeURIComponent(requestedId)}`, { auth: false });
+            const isDemo = params.get("source") === "demo" || String(requestedId).startsWith("demo-");
+            const publicProfile = isDemo
+                ? window.UniForgeData?.getSampleProfileById?.(requestedId)
+                : await auth.apiRequest(`/api/users/${encodeURIComponent(requestedId)}`, { auth: false });
+            if (!publicProfile) {
+                throw new Error("Student profile not found");
+            }
             document.title = `${publicProfile.full_name} | UniForge`;
             const backLink = document.getElementById("profile-back-link");
             if (backLink) {

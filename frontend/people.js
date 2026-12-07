@@ -3,7 +3,7 @@
  * Search and filter students and open their public profiles.
  */
 (() => {
-  const { escapeHTML, setupMobileNav } = window.UniForgeData;
+  const { escapeHTML, setupMobileNav, getSampleProfiles } = window.UniForgeData;
   const auth = window.UniForgeAuth;
 
   let allUsers = [];
@@ -21,7 +21,15 @@
   }
 
   function avatarHue(userId) {
-    return Math.round((Number(userId || 1) * 137.508) % 360);
+    if (typeof userId === "number" || /^\d+$/.test(String(userId))) {
+      return Math.round((Number(userId || 1) * 137.508) % 360);
+    }
+    let hash = 0;
+    const text = String(userId || "demo");
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+    }
+    return Math.round(((hash || 1) * 137.508) % 360);
   }
 
   function getFilteredUsers() {
@@ -128,9 +136,10 @@
       .join("");
     const extraCount = (user.skills || []).length > 6 ? `<span class="hf-tag">+${user.skills.length - 6}</span>` : "";
     const bio = user.about ? escapeHTML(user.about) : "Student innovator on UniForge.";
+    const href = `profile/profile.html?id=${encodeURIComponent(user.id)}${user.demo ? "&source=demo" : ""}`;
 
     return `
-      <a class="hf-card person-card" href="profile/profile.html?id=${encodeURIComponent(user.id)}">
+      <a class="hf-card person-card" href="${href}">
         <div class="hf-card-header">
           <div class="hf-card-identity">
             <div class="person-avatar-badge" style="background-color: hsl(${hue}, 66%, 42%);">${avatarHtml}</div>
@@ -238,12 +247,18 @@
 
   async function loadUsers() {
     const errEl = document.getElementById("people-load-error");
+    const samples = typeof getSampleProfiles === "function" ? getSampleProfiles() : [];
+    let remoteUsers = [];
     try {
-      allUsers = await auth.apiRequest("/api/users?limit=200", { auth: false });
+      remoteUsers = await auth.apiRequest("/api/users?limit=200", { auth: false });
       if (errEl) errEl.textContent = "";
     } catch (error) {
-      if (errEl) errEl.textContent = "Could not load students. " + (error.message || "");
+      if (errEl && samples.length === 0) {
+        errEl.textContent = "Could not load students. " + (error.message || "");
+      }
     }
+    const existingIds = new Set(remoteUsers.map(u => String(u.id)));
+    allUsers = [...remoteUsers, ...samples.filter(s => !existingIds.has(String(s.id)))];
     renderPeople();
   }
 

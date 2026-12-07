@@ -20,10 +20,23 @@
   display: block;
 }
 
+.person-card {
+  text-decoration: none;
+  color: inherit;
+}
+
 .person-card .hf-slug {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
+  min-width: 0;
+}
+
+.person-card .hf-name,
+.person-uni-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .person-uni-sub {

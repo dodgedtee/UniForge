@@ -343,6 +343,233 @@ const TYPE_META = {
   competition: { label: "Competition", badgeClass: "badge-competition", avatarClass: "avatar-competition", letter: "C" }
 };
 
+const DEFAULT_PROFILES = [
+  {
+    id: "demo-1",
+    demo: true,
+    full_name: "Alikhan Saparov",
+    university: "SDU",
+    role: "AI / ML",
+    about: "Building multi-agent LLM orchestration systems, stateful evaluation pipelines, and interactive storytelling tools.",
+    skills: ["Python", "LangGraph", "FastAPI", "React", "PostgreSQL"],
+    github: "https://github.com/alikhan-saparov",
+    linkedin: "https://www.linkedin.com/in/alikhan-saparov",
+    telegram: "https://t.me/alikhan_saparov",
+    avatar_url: "",
+    rating: 94,
+    owned_listing_ids: [1],
+    joined_listing_ids: [5, 19]
+  },
+  {
+    id: "demo-2",
+    demo: true,
+    full_name: "Dana Bekova",
+    university: "KBTU",
+    role: "Backend",
+    about: "Backend engineer focused on clean REST APIs, distributed ledgers, and reliable PostgreSQL schemas for student orgs.",
+    skills: ["Java", "Spring Boot", "PostgreSQL", "Docker", "Redis"],
+    github: "https://github.com/dana-bekova",
+    linkedin: "https://www.linkedin.com/in/dana-bekova",
+    telegram: "https://t.me/dana_bekova",
+    avatar_url: "",
+    rating: 88,
+    owned_listing_ids: [3],
+    joined_listing_ids: [2, 8]
+  },
+  {
+    id: "demo-3",
+    demo: true,
+    full_name: "Timur Nurlanov",
+    university: "Nazarbayev University",
+    role: "Mobile",
+    about: "Cross-platform mobile developer shipping campus sustainability apps and offline-first student utilities in Flutter.",
+    skills: ["Flutter", "Dart", "Node.js", "PostgreSQL", "GitHub Actions"],
+    github: "https://github.com/timur-nurlanov",
+    linkedin: "https://www.linkedin.com/in/timur-nurlanov",
+    telegram: "",
+    avatar_url: "",
+    rating: 86,
+    owned_listing_ids: [4],
+    joined_listing_ids: [14, 18]
+  },
+  {
+    id: "demo-4",
+    demo: true,
+    full_name: "Amina Serikova",
+    university: "Nazarbayev University",
+    role: "Data Science",
+    about: "NLP researcher working on multilingual Kazakh/Russian retrieval pipelines, LLM benchmarking, and structured extraction.",
+    skills: ["Python", "PyTorch", "Hugging Face", "LangGraph", "FastAPI"],
+    github: "https://github.com/amina-serikova",
+    linkedin: "https://www.linkedin.com/in/amina-serikova",
+    telegram: "https://t.me/amina_serikova",
+    avatar_url: "",
+    rating: 96,
+    owned_listing_ids: [5],
+    joined_listing_ids: [11, 19]
+  },
+  {
+    id: "demo-5",
+    demo: true,
+    full_name: "Dias Marat",
+    university: "AITU",
+    role: "Security",
+    about: "CTF player and infrastructure builder designing ephemeral Docker labs for defensive security and red-team practice.",
+    skills: ["Go", "Docker", "Python", "Linux", "Kubernetes"],
+    github: "https://github.com/dias-marat",
+    linkedin: "",
+    telegram: "https://t.me/dias_marat",
+    avatar_url: "",
+    rating: 91,
+    owned_listing_ids: [6],
+    joined_listing_ids: [12, 17]
+  },
+  {
+    id: "demo-6",
+    demo: true,
+    full_name: "Erlan Tolegen",
+    university: "KBTU",
+    role: "Algorithms",
+    about: "ICPC regionalist mentoring university squads in graph theory, dynamic programming, and high-speed C++ templates.",
+    skills: ["C++", "Python", "Java", "GitHub Actions"],
+    github: "https://github.com/erlan-tolegen",
+    linkedin: "https://www.linkedin.com/in/erlan-tolegen",
+    telegram: "https://t.me/erlan_tolegen",
+    avatar_url: "",
+    rating: 92,
+    owned_listing_ids: [7],
+    joined_listing_ids: [10, 16]
+  },
+  {
+    id: "demo-7",
+    demo: true,
+    full_name: "Madina Karim",
+    university: "SDU",
+    role: "Frontend",
+    about: "Frontend & product builder crafting collaborative real-time workspaces, accessible React interfaces, and study tools.",
+    skills: ["TypeScript", "React", "Next.js", "Tailwind CSS", "Node.js"],
+    github: "https://github.com/madina-karim",
+    linkedin: "https://www.linkedin.com/in/madina-karim",
+    telegram: "https://t.me/madina_karim",
+    avatar_url: "",
+    rating: 85,
+    owned_listing_ids: [9],
+    joined_listing_ids: [1, 18]
+  },
+  {
+    id: "demo-8",
+    demo: true,
+    full_name: "Arman Kassymov",
+    university: "Nazarbayev University",
+    role: "Fullstack",
+    about: "CS & bioengineering dual-track student building vision-language triage assistants with FastAPI and React.",
+    skills: ["Python", "FastAPI", "React", "OpenCV", "Docker"],
+    github: "https://github.com/arman-kassymov",
+    linkedin: "https://www.linkedin.com/in/arman-kassymov",
+    telegram: "https://t.me/arman_kassymov",
+    avatar_url: "",
+    rating: 89,
+    owned_listing_ids: [11],
+    joined_listing_ids: [5, 19]
+  },
+  {
+    id: "demo-9",
+    demo: true,
+    full_name: "Ilyas Akhmetov",
+    university: "KBTU",
+    role: "Robotics",
+    about: "Working on 3D multi-agent pathfinding simulators, embedded telemetry, and autonomous search-and-rescue drones.",
+    skills: ["C++", "Python", "OpenCV", "Docker", "Linux"],
+    github: "https://github.com/ilyas-akhmetov",
+    linkedin: "https://www.linkedin.com/in/ilyas-akhmetov",
+    telegram: "",
+    avatar_url: "",
+    rating: 87,
+    owned_listing_ids: [13],
+    joined_listing_ids: [6, 17]
+  },
+  {
+    id: "demo-10",
+    demo: true,
+    full_name: "Zere Suleimen",
+    university: "Nazarbayev University",
+    role: "AI / ML",
+    about: "Curating open Kazakh instruction corpora, dataset deduplication pipelines, and reproducible NLP benchmarks.",
+    skills: ["Python", "LangGraph", "LangChain", "Pandas", "PostgreSQL"],
+    github: "https://github.com/zere-suleimen",
+    linkedin: "https://www.linkedin.com/in/zere-suleimen",
+    telegram: "https://t.me/zere_suleimen",
+    avatar_url: "",
+    rating: 95,
+    owned_listing_ids: [19],
+    joined_listing_ids: [1, 5]
+  },
+  {
+    id: "demo-11",
+    demo: true,
+    full_name: "Aruzhan Baimukhan",
+    university: "KazNU (Al-Farabi)",
+    role: "UI/UX",
+    about: "Design systems and frontend engineer focused on mobile-first student workflows, micro-interactions, and clean typography.",
+    skills: ["React", "TypeScript", "HTML/CSS", "Tailwind CSS", "Three.js"],
+    github: "https://github.com/aruzhan-baimukhan",
+    linkedin: "https://www.linkedin.com/in/aruzhan-baimukhan",
+    telegram: "https://t.me/aruzhan_ux",
+    avatar_url: "",
+    rating: 81,
+    owned_listing_ids: [],
+    joined_listing_ids: [8, 15]
+  },
+  {
+    id: "demo-12",
+    demo: true,
+    full_name: "Bekzat Serik",
+    university: "Satbayev University",
+    role: "Embedded / IoT",
+    about: "Hardware-software integrator connecting ESP32 sensor arrays with low-latency Rust and Go telemetry backends.",
+    skills: ["C", "C++", "Rust", "Go", "Linux"],
+    github: "https://github.com/bekzat-serik",
+    linkedin: "https://www.linkedin.com/in/bekzat-serik",
+    telegram: "https://t.me/bekzat_iot",
+    avatar_url: "",
+    rating: 79,
+    owned_listing_ids: [],
+    joined_listing_ids: [4, 13]
+  },
+  {
+    id: "demo-13",
+    demo: true,
+    full_name: "Kamila Ospanova",
+    university: "ENU (L.N. Gumilyov)",
+    role: "Cloud Architect",
+    about: "Automating hackathon deployments with Terraform, Kubernetes, and observability stacks on university cluster nodes.",
+    skills: ["AWS", "Docker", "Kubernetes", "Terraform", "Go"],
+    github: "https://github.com/kamila-ospanova",
+    linkedin: "https://www.linkedin.com/in/kamila-ospanova",
+    telegram: "https://t.me/kamila_cloud",
+    avatar_url: "",
+    rating: 84,
+    owned_listing_ids: [],
+    joined_listing_ids: [12, 17]
+  },
+  {
+    id: "demo-14",
+    demo: true,
+    full_name: "Nurdaulet Tleuberdi",
+    university: "IITU",
+    role: "DevOps / SRE",
+    about: "Full-cycle DevOps and backend contributor maintaining CI pipelines, FastAPI services, and Postgres migrations for student startups.",
+    skills: ["Python", "FastAPI", "Docker", "PostgreSQL", "GitHub Actions"],
+    github: "https://github.com/nurdaulet-tleuberdi",
+    linkedin: "https://www.linkedin.com/in/nurdaulet-tleuberdi",
+    telegram: "https://t.me/nurdaulet_sre",
+    avatar_url: "",
+    rating: 83,
+    owned_listing_ids: [],
+    joined_listing_ids: [2, 18]
+  }
+];
+
 
 const STORAGE_KEYS = {
   CUSTOM_LISTINGS: "uniforge_custom_listings",
@@ -663,6 +890,30 @@ function listingHref(item) {
   return "project.html?id=" + encodeURIComponent(item.id) + (item.remote ? "&source=server" : "");
 }
 
+function getSampleProfiles() {
+  return DEFAULT_PROFILES.map(profile => ({
+    ...profile,
+    skills: [...(profile.skills || [])]
+  }));
+}
+
+function getSampleProfileById(id) {
+  const profile = DEFAULT_PROFILES.find(item => String(item.id) === String(id));
+  if (!profile) return null;
+  const resolveListings = ids =>
+    (ids || [])
+      .map(listingId => DEFAULT_LISTINGS.find(listing => String(listing.id) === String(listingId)))
+      .filter(Boolean)
+      .map(listing => ({ ...listing, remote: false }));
+  return {
+    ...profile,
+    demo: true,
+    skills: [...(profile.skills || [])],
+    owned_listings: resolveListings(profile.owned_listing_ids),
+    joined_listings: resolveListings(profile.joined_listing_ids)
+  };
+}
+
 window.UniForgeData = {
   TYPE_META,
   fetchListings,
@@ -670,6 +921,8 @@ window.UniForgeData = {
   listingRequest,
   listingHref,
   getListings,
+  getSampleProfiles,
+  getSampleProfileById,
   addCustomListing,
   updateListing,
   deleteListing,

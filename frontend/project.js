@@ -201,7 +201,16 @@ async function renderProjectDetail() {
       link.className = "member-profile-link";
       leaderEl.replaceChildren(link);
     } else {
-      leaderEl.textContent = item.leader;
+      const sampleLead = window.UniForgeData?.getSampleProfiles?.().find(p => p.full_name === item.leader);
+      if (sampleLead) {
+        const link = document.createElement("a");
+        link.href = `profile/profile.html?id=${encodeURIComponent(sampleLead.id)}&source=demo`;
+        link.textContent = item.leader;
+        link.className = "member-profile-link";
+        leaderEl.replaceChildren(link);
+      } else {
+        leaderEl.textContent = item.leader;
+      }
     }
   }
   document.getElementById("project-participants-label").textContent = copy.participantsLabel;
