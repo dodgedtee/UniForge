@@ -1,0 +1,32 @@
+/* People Directory enhancements on top of explore.css */
+.person-avatar-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.85rem;
+  overflow: hidden;
+}
+
+.person-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.person-card .hf-slug {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.person-uni-sub {
+  font-size: 0.78rem;
+  color: var(--slate-500);
+}

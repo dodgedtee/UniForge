@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Explore Projects &amp; Hackathons — UniForge</title>
-  <link rel="stylesheet" href="style.css?v=20261207b">
-  <link rel="stylesheet" href="explore.css?v=20261207b">
+  <link rel="stylesheet" href="style.css?v=20261207c">
+  <link rel="stylesheet" href="explore.css?v=20261207c">
 </head>
 <body class="explore-body">
   <!-- Navigation Bar -->
@@ -23,6 +23,7 @@
       <div class="nav-links">
         <a href="start.html" class="nav-link">Home</a>
         <a href="explore.html" class="nav-link nav-link-active">Explore</a>
+        <a href="people.html" class="nav-link">People</a>
         <a href="explore.html?type=project" class="nav-link">Projects</a>
         <a href="explore.html?type=hackathon" class="nav-link">Hackathons</a>
       </div>
@@ -55,6 +56,7 @@
     <div class="mobile-menu" id="mobile-menu">
       <a href="start.html" class="mobile-link">Home</a>
       <a href="explore.html" class="mobile-link">Explore</a>
+      <a href="people.html" class="mobile-link">People</a>
       <a href="explore.html?type=project" class="mobile-link">Projects</a>
       <a href="explore.html?type=hackathon" class="mobile-link">Hackathons</a>
       <button class="btn btn-dark mobile-cta-btn" id="mobile-btn-new-listing">
@@ -183,10 +185,15 @@
                 </button>
               </div>
 
+              <button type="button" class="btn btn-secondary btn-sm btn-recommended" id="btn-recommended-toggle" title="Filter listings matching your role and tech stack">
+                Recommended for Me
+              </button>
+
               <div class="sort-wrapper">
                 <label for="sort-select" class="sr-only">Sort by</label>
                 <select id="sort-select" class="sort-select">
                   <option value="trending">Sort: Trending</option>
+                  <option value="recommended">Sort: Recommended</option>
                   <option value="likes">Sort: Most Liked</option>
                   <option value="newest">Sort: Newly Created</option>
                 </select>
@@ -347,13 +354,13 @@
   <div class="toast-container" id="toast-container"></div>
 
   <!-- JavaScript -->
-  <script src="auth-client.js?v=20261207b"></script>
-  <script src="catalog-ui.js?v=20261207b"></script>
-  <script src="theme.js?v=20261207b"></script>
-  <script src="data.js?v=20261207b"></script>
-  <script src="explore.js?v=20261207b"></script>
+  <script src="auth-client.js?v=20261207c"></script>
+  <script src="catalog-ui.js?v=20261207c"></script>
+  <script src="theme.js?v=20261207c"></script>
+  <script src="data.js?v=20261207c"></script>
+  <script src="explore.js?v=20261207c"></script>
 
-  <script src="avatar-sync.js?v=20261207b"></script>
+  <script src="avatar-sync.js?v=20261207c"></script>
 </body>
 </html>
 

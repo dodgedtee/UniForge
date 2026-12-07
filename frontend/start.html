@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>UniForge - The Student IT Collaboration & Hackathon Platform</title>
-  <link rel="stylesheet" href="style.css?v=20261207b">
-  <link rel="stylesheet" href="auth.css?v=20261207b">
+  <link rel="stylesheet" href="style.css?v=20261207c">
+  <link rel="stylesheet" href="auth.css?v=20261207c">
 </head>
 <body>
   <!-- Navigation Bar -->
@@ -25,6 +25,7 @@
         <a href="#how-it-works" class="nav-link">How It Works</a>
         <a href="#features" class="nav-link">Features</a>
         <a href="explore.html" class="nav-link">Explore</a>
+        <a href="people.html" class="nav-link">People</a>
       </div>
 
       <div class="nav-actions">
@@ -57,6 +58,7 @@
       <a href="#how-it-works" class="mobile-link">How It Works</a>
       <a href="#features" class="mobile-link">Features</a>
       <a href="explore.html" class="mobile-link">Explore</a>
+      <a href="people.html" class="mobile-link">People</a>
       <a href="auth.html?mode=register" data-join-link class="btn btn-primary mobile-cta-btn">
         <span data-join-label>Join as Student</span>
       </a>
@@ -358,204 +360,13 @@
     </div>
   </footer>
 
-  <dialog id="join-modal" class="modal-content" aria-labelledby="join-title">
-    <div class="modal-header">
-      <h2 id="join-title" class="modal-title">Join UniForge</h2>
-      <form method="dialog">
-        <button class="modal-close-btn" aria-label="Close">?</button>
-      </form>
-    </div>
-    <div class="modal-form">
-        <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
-          <button
-            type="button"
-            class="auth-tab active"
-            id="tab-login"
-            role="tab"
-            aria-selected="true"
-            aria-controls="login-panel"
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            class="auth-tab"
-            id="tab-register"
-            role="tab"
-            aria-selected="false"
-            aria-controls="register-panel"
-          >
-            Register
-          </button>
-        </div>
-
-        <!-- Feedback Alert -->
-        <div class="auth-alert hidden" id="auth-alert" role="alert"></div>
-
-        <!-- Sign In Form -->
-        <form id="login-panel" class="auth-form" role="tabpanel" aria-labelledby="tab-login" novalidate>
-          <div class="auth-form-header">
-            <h2>Welcome back</h2>
-            <p>Sign in with your UniForge student credentials.</p>
-          </div>
-
-          <div class="form-group">
-            <label for="login-email">Student Email</label>
-            <input
-              type="email"
-              id="login-email"
-              class="form-input"
-              placeholder="name@sdu.edu.kz"
-              autocomplete="email"
-              required
-            >
-          </div>
-
-          <div class="form-group">
-            <label for="login-password">Password</label>
-            <div class="password-field">
-              <input
-                type="password"
-                id="login-password"
-                class="form-input"
-                placeholder="Enter your password"
-                autocomplete="current-password"
-                required
-              >
-              <button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password">
-                Show
-              </button>
-            </div>
-          </div>
-
-          <button type="submit" class="btn btn-primary btn-large auth-submit-btn" id="btn-login-submit">
-            <span>Sign In</span>
-          </button>
-
-          <p class="auth-switch-hint">
-            New to UniForge?
-            <button type="button" class="auth-link-btn" data-switch-tab="register">Create a student account</button>
-          </p>
-        </form>
-
-        <!-- Register Form -->
-        <form id="register-panel" class="auth-form hidden" role="tabpanel" aria-labelledby="tab-register" novalidate>
-          <div class="auth-form-header">
-            <h2>Create your student account</h2>
-            <p>Set up your university profile to start collaborating.</p>
-          </div>
-
-          <div class="form-group">
-            <label for="reg-name">Full Name</label>
-            <input
-              type="text"
-              id="reg-name"
-              class="form-input"
-              placeholder="e.g. Alikhan Saparov"
-              autocomplete="name"
-              minlength="2"
-              maxlength="100"
-              required
-            >
-          </div>
-
-          <div class="form-group">
-            <label for="reg-email">Student Email</label>
-            <input
-              type="email"
-              id="reg-email"
-              class="form-input"
-              placeholder="e.g. alikhan@sdu.edu.kz"
-              autocomplete="email"
-              required
-            >
-          </div>
-
-          <div class="auth-two-col">
-            <div class="form-group">
-              <label for="reg-university">University</label>
-              <select id="reg-university" class="form-input" required>
-                <option value="" disabled selected>Select university</option>
-                <option value="SDU">SDU</option>
-                <option value="KBTU">KBTU</option>
-                <option value="Nazarbayev University">Nazarbayev University</option>
-                <option value="AITU">AITU</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="reg-role">Primary Role</label>
-              <select id="reg-role" class="form-input" required>
-                <option value="" disabled selected>Select role</option>
-                <option value="Frontend">Frontend</option>
-                <option value="Backend">Backend</option>
-                <option value="AI / ML">AI / ML</option>
-                <option value="UI/UX">UI/UX</option>
-                <option value="Mobile">Mobile</option>
-                <option value="Security">Security</option>
-                <option value="QA">QA</option>
-                <option value="Algorithms">Algorithms</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="auth-two-col">
-            <div class="form-group">
-              <label for="reg-password">Password</label>
-              <div class="password-field">
-                <input
-                  type="password"
-                  id="reg-password"
-                  class="form-input"
-                  placeholder="Min. 8 characters"
-                  autocomplete="new-password"
-                  minlength="8"
-                  required
-                >
-                <button type="button" class="password-toggle" data-toggle-password="reg-password" aria-label="Show password">
-                  Show
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="reg-password-confirm">Confirm Password</label>
-              <div class="password-field">
-                <input
-                  type="password"
-                  id="reg-password-confirm"
-                  class="form-input"
-                  placeholder="Repeat password"
-                  autocomplete="new-password"
-                  minlength="8"
-                  required
-                >
-                <button type="button" class="password-toggle" data-toggle-password="reg-password-confirm" aria-label="Show password">
-                  Show
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <button type="submit" class="btn btn-primary btn-large auth-submit-btn" id="btn-register-submit">
-            <span>Create Account</span>
-          </button>
-
-          <p class="auth-switch-hint">
-            Already have an account?
-            <button type="button" class="auth-link-btn" data-switch-tab="login">Sign in</button>
-          </p>
-        </form>
-    </div>
-  </dialog>
-
   <!-- JavaScript -->
-  <script src="auth-client.js?v=20261207b"></script>
-  <script src="catalog-ui.js?v=20261207b"></script>
-  <script src="theme.js?v=20261207b"></script>
-  <script src="start.js?v=20261207b"></script>
-  <script src="auth.js?v=20261207b"></script>
+  <script src="auth-client.js?v=20261207c"></script>
+  <script src="catalog-ui.js?v=20261207c"></script>
+  <script src="theme.js?v=20261207c"></script>
+  <script src="start.js?v=20261207c"></script>
+  <script src="auth.js?v=20261207c"></script>
 
-  <script src="avatar-sync.js?v=20261207b"></script>
+  <script src="avatar-sync.js?v=20261207c"></script>
 </body>
 </html>

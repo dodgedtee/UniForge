@@ -730,6 +730,36 @@
   flex-wrap: wrap;
 }
 
+.owner-edit-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.owner-edit-actions.hidden,
+.owner-edit-error.hidden {
+  display: none;
+}
+
+.owner-edit-error {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.25);
+}
+
+.member-profile-link {
+  color: var(--blue-700);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.member-profile-link:hover {
+  text-decoration: underline;
+}
+
 .project-header-actions {
   display: flex;
   align-items: center;

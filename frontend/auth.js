@@ -91,47 +91,18 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", () => setMode(btn.getAttribute("data-switch-tab")));
   });
 
-  if (dialog) {
-    let opener;
-    document.querySelectorAll("[data-join-link]").forEach(link => {
-      if (auth.isLoggedIn()) {
-        if (link.closest(".navbar, #mobile-menu, .hero-section")) {
-          link.classList.add("hidden");
-          return;
-        }
-
-        link.href = "explore.html";
-        link.querySelector("[data-join-label]").textContent = "Explore Hub";
+  document.querySelectorAll("[data-join-link]").forEach(link => {
+    if (auth.isLoggedIn()) {
+      if (link.closest(".navbar, #mobile-menu, .hero-section")) {
+        link.classList.add("hidden");
         return;
       }
 
-      link.addEventListener("click", event => {
-        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
-            event.metaKey || event.shiftKey || event.altKey) return;
-
-        event.preventDefault();
-        opener = link.closest("#mobile-menu")
-          ? document.getElementById("mobile-menu-toggle")
-          : link;
-        const mode = new URL(link.href).searchParams.get("mode") || "login";
-        setMode(mode);
-        dialog.showModal();
-        (mode === "register" ? tabRegister : tabLogin).focus();
-      });
-    });
-    dialog.addEventListener("close", () => {
-      loginPanel.reset();
-      registerPanel.reset();
-      dialog.querySelectorAll('input[autocomplete$="password"]').forEach(input => {
-        input.type = "password";
-      });
-      dialog.querySelectorAll("[data-toggle-password]").forEach(button => {
-        button.textContent = "Show";
-        button.setAttribute("aria-label", "Show password");
-      });
-      opener?.focus();
-    });
-  }
+      link.href = "explore.html";
+      const label = link.querySelector("[data-join-label]");
+      if (label) label.textContent = "Explore Hub";
+    }
+  });
 
   // Password show/hide toggles
   document.querySelectorAll("[data-toggle-password]").forEach(btn => {

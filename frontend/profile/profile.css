@@ -1068,3 +1068,45 @@
 .social-placeholder {
     color: var(--slate-500);
 }
+
+.profile-header-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.profile-edit-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.profile-edit-actions.hidden,
+.profile-edit-error.hidden {
+    display: none;
+}
+
+.profile-edit-error {
+    margin: -12px 0 18px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(220, 38, 38, 0.08);
+    border: 1px solid rgba(220, 38, 38, 0.25);
+}
+
+.inline-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--slate-600);
+}
+
+@media (max-width: 768px) {
+    .profile-header-actions {
+        margin-left: 0;
+        width: 100%;
+        justify-content: flex-start;
+    }
+}

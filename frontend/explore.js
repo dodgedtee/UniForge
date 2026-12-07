@@ -26,12 +26,14 @@ const {
 
 let listings = getListings();
 const ITEMS_PER_PAGE = 10;
+let currentUser = window.UniForgeAuth?.isLoggedIn() ? window.UniForgeAuth.getUser() : null;
 
 const state = {
   type: "all",
   roles: new Set(),
   tech: new Set(),
   uni: new Set(),
+  recommended: false,
   query: "",
   sortBy: "trending",
   currentPage: 1,
@@ -43,11 +45,29 @@ const state = {
 // 3. Filtering & Sorting Logic
 // ==========================================================================
 
+function getRecommendationMatch(item, user) {
+  if (!user) return { score: 0, matchedRole: false, matchedTech: [] };
+  const userRole = String(user.role || "").trim();
+  const userSkills = new Set(Array.isArray(user.skills) ? user.skills : []);
+  const matchedRole = Boolean(userRole && Array.isArray(item.roles) && item.roles.includes(userRole));
+  const matchedTech = (item.tech || []).filter(t => userSkills.has(t));
+  let score = (matchedRole ? 5 : 0) + matchedTech.length * 2;
+  if (score > 0 && user.university && item.uni === user.university) {
+    score += 1;
+  }
+  return { score, matchedRole, matchedTech };
+}
+
 function getFilteredListings() {
   const q = state.query.trim().toLowerCase();
 
   const filtered = listings.filter(item => {
     if (state.type !== "all" && item.type !== state.type) return false;
+
+    if (state.recommended) {
+      const { score } = getRecommendationMatch(item, currentUser);
+      if (score <= 0) return false;
+    }
 
     if (state.roles.size > 0) {
       const hasRole = item.roles.some(r => state.roles.has(r));
@@ -80,6 +100,11 @@ function getFilteredListings() {
 
   // Sort results
   filtered.sort((a, b) => {
+    if (state.recommended || state.sortBy === "recommended") {
+      const scoreDiff =
+        getRecommendationMatch(b, currentUser).score - getRecommendationMatch(a, currentUser).score;
+      if (scoreDiff !== 0) return scoreDiff;
+    }
     const likesA = isTeamListing(a) ? 0 : getLikesCount(a, state.likedIds);
     const likesB = isTeamListing(b) ? 0 : getLikesCount(b, state.likedIds);
     const daysA = a.createdDays ?? a.updatedDays ?? 0;
@@ -211,7 +236,7 @@ function buildCardHTML(item) {
     .join("");
 
   const applicationLabel = {
-    pending: "Application pending",
+    pending: "Application Sent",
     accepted: "Accepted",
     rejected: "Declined",
     removed: "Removed from project",
@@ -220,6 +245,17 @@ function buildCardHTML(item) {
   const requestedBadge = applicationLabel
     ? `<span class="hf-requested-pill">${applicationLabel}</span>`
     : "";
+
+  let matchBadge = "";
+  if (currentUser && (state.recommended || state.sortBy === "recommended")) {
+    const match = getRecommendationMatch(item, currentUser);
+    if (match.score > 0) {
+      const matchParts = [];
+      if (match.matchedRole) matchParts.push(currentUser.role);
+      if (match.matchedTech.length > 0) matchParts.push(...match.matchedTech.slice(0, 2));
+      matchBadge = `<span class="hf-match-pill">Match: ${escapeHTML(matchParts.join(", "))}</span>`;
+    }
+  }
 
   const likesBadge = isTeamListing(item)
     ? ""
@@ -262,6 +298,7 @@ function buildCardHTML(item) {
           <span class="hf-meta-item">• ${escapeHTML(formatParticipantsLabel(item, state.requestedIds, true))}</span>
         </div>
         <div class="hf-meta-group">
+          ${matchBadge}
           ${requestedBadge}
           <span>Created ${escapeHTML(createdText)}</span>
         </div>
@@ -279,6 +316,9 @@ function renderActiveFiltersBar() {
 
   if (state.type !== "all") {
     pills.push({ group: "type", value: state.type, label: `Type: ${TYPE_META[state.type]?.label || state.type}` });
+  }
+  if (state.recommended) {
+    pills.push({ group: "recommended", value: "1", label: "Recommended for You" });
   }
   state.roles.forEach(val => pills.push({ group: "role", value: val, label: `Role: ${val}` }));
   state.tech.forEach(val => pills.push({ group: "tech", value: val, label: `Tech: ${val}` }));
@@ -337,6 +377,10 @@ function syncSidebarChips() {
 
 function removeSingleFilter(group, val) {
   if (group === "type") state.type = "all";
+  else if (group === "recommended") {
+    state.recommended = false;
+    document.getElementById("btn-recommended-toggle")?.classList.remove("active");
+  }
   else if (group === "role") state.roles.delete(val);
   else if (group === "tech") state.tech.delete(val);
   else if (group === "uni") state.uni.delete(val);
@@ -354,12 +398,14 @@ function removeSingleFilter(group, val) {
 
 function resetAllFilters() {
   state.type = "all";
+  state.recommended = false;
   state.roles.clear();
   state.tech.clear();
   state.uni.clear();
   state.query = "";
   state.currentPage = 1;
 
+  document.getElementById("btn-recommended-toggle")?.classList.remove("active");
   const searchInput = document.getElementById("search-input");
   const searchClear = document.getElementById("search-clear");
   if (searchInput) searchInput.value = "";
@@ -463,9 +509,33 @@ function setupFiltersAndSearch() {
     renderCatalog();
   });
 
+  // Recommended toggle button
+  const recBtn = document.getElementById("btn-recommended-toggle");
+  recBtn?.addEventListener("click", () => {
+    if (!window.UniForgeAuth?.isLoggedIn()) {
+      window.location.href = "auth.html?next=explore.html";
+      return;
+    }
+    currentUser = window.UniForgeAuth.getUser();
+    state.recommended = !state.recommended;
+    recBtn.classList.toggle("active", state.recommended);
+    if (state.recommended) {
+      state.sortBy = "recommended";
+      const sortEl = document.getElementById("sort-select");
+      if (sortEl) sortEl.value = "recommended";
+    }
+    state.currentPage = 1;
+    renderCatalog();
+  });
+
   // Sort select
   document.getElementById("sort-select")?.addEventListener("change", e => {
     state.sortBy = e.target.value;
+    if (state.sortBy === "recommended" && !window.UniForgeAuth?.isLoggedIn()) {
+      window.location.href = "auth.html?next=explore.html";
+      return;
+    }
+    currentUser = window.UniForgeAuth?.getUser() || currentUser;
     state.currentPage = 1;
     renderCatalog();
   });
@@ -487,7 +557,10 @@ function applyInitialUrlFilter() {
 function setupCreateModal() {
   const createModal = document.getElementById("create-modal");
   const createForm = document.getElementById("create-form");
-  const closeCreate = () => createModal?.classList.add("hidden");
+  const closeCreate = () => {
+    createModal?.classList.add("hidden");
+    document.body.classList.remove("modal-open");
+  };
 
 
   const typeSelect = document.getElementById("new-type");
@@ -564,6 +637,7 @@ function setupCreateModal() {
     if (extractStatusEl) extractStatusEl.textContent = "";
     updateProjectFields();
     createModal?.classList.remove("hidden");
+    document.body.classList.add("modal-open");
   };
 
   document.getElementById("btn-new-listing")?.addEventListener("click", openCreate);
@@ -653,6 +727,16 @@ document.addEventListener("DOMContentLoaded", () => {
   setupMobileNav();
   setupFilterDrawer();
   setupFooterYear();
+  if (window.UniForgeAuth?.isLoggedIn()) {
+    window.UniForgeAuth.refreshMe()
+      .then(user => {
+        if (user) {
+          currentUser = user;
+          renderCatalog();
+        }
+      })
+      .catch(() => {});
+  }
   refreshCatalog();
 });
 

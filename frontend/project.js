@@ -219,7 +219,18 @@ async function renderProjectDetail() {
             .insertAdjacentElement("afterend", extraInfo);
     }
 
-  document.getElementById("project-leader").textContent = item.leader;
+  const leaderEl = document.getElementById("project-leader");
+  if (leaderEl) {
+    if (remote && item.owner_id) {
+      const link = document.createElement("a");
+      link.href = `profile/profile.html?id=${encodeURIComponent(item.owner_id)}`;
+      link.textContent = item.leader;
+      link.className = "member-profile-link";
+      leaderEl.replaceChildren(link);
+    } else {
+      leaderEl.textContent = item.leader;
+    }
+  }
   document.getElementById("project-participants-label").textContent = copy.participantsLabel;
   document.getElementById("project-created").textContent =
     item.createdText || item.updatedText || "Recently";
@@ -273,9 +284,15 @@ async function renderProjectDetail() {
 
     for (const member of item.members) {
       const row = document.createElement("li");
-      const name = document.createElement("span");
-      name.textContent = [member.full_name, labels[member.access_role], member.role].filter(Boolean).join(" / ");
-      row.append(name);
+      const nameWrap = document.createElement("span");
+      const profileLink = document.createElement("a");
+      profileLink.href = `profile/profile.html?id=${encodeURIComponent(member.user_id)}`;
+      profileLink.textContent = member.full_name;
+      profileLink.className = "member-profile-link";
+      const metaTail = [labels[member.access_role], member.role].filter(Boolean).join(" / ");
+      nameWrap.append(profileLink);
+      if (metaTail) nameWrap.append(` / ${metaTail}`);
+      row.append(nameWrap);
 
       const self = auth.getUser()?.id === member.user_id;
       if (member.access_role !== "owner") {
@@ -371,7 +388,7 @@ async function renderProjectDetail() {
       }[item.my_membership_state];
       const applicant = auth.isLoggedIn();
       const statusLabels = {
-        pending: "Application pending",
+        pending: "Application Sent",
         accepted: "Application accepted",
         rejected: "Application declined"
       };
@@ -384,14 +401,18 @@ async function renderProjectDetail() {
       roleSelect.disabled = !canFill || !item.roles.length;
       noteInput.disabled = !canFill;
       contributeBtn.disabled = unavailable;
+      contributeBtn.classList.toggle("btn-secondary", pending || unavailable);
+      contributeBtn.classList.toggle("btn-primary", !pending && !unavailable);
       const action = full
         ? "Team Full"
         : applicant ? (applicationLabel ? "Apply Again" : "Send Application") : "Sign In to Apply";
       const savedLabel = pending || item.my_access_role ? applicationLabel : "";
-      contributeBtn.textContent = owner ? "Your Listing" : savedLabel || action;
+      contributeBtn.textContent = owner ? "Your Listing" : (pending ? "Application Sent" : (savedLabel || action));
       statusText.textContent = owner
         ? "Review applications in My Profile."
-        : applicationLabel || (full ? "Applications reopen when a place becomes available." : "The listing owner will review your application.");
+        : pending
+          ? "Your application has been sent and is awaiting owner review."
+          : applicationLabel || (full ? "Applications reopen when a place becomes available." : "The listing owner will review your application.");
       return;
     }
     if (isRequested) {
@@ -458,7 +479,9 @@ async function renderProjectDetail() {
         body: { role: roleSelect.disabled ? "" : roleSelect.value, note: noteInput.value }
       });
       item.application_status = result.status;
+      item.my_membership_state = null;
       item.can_apply = false;
+      if (noteInput) noteInput.value = "";
       syncActionState();
     } catch (error) {
       statusText.textContent = error.message;
@@ -479,23 +502,43 @@ function setupOwnerInlineEditing(item, helpers) {
   const uniSelect = document.getElementById("owner-input-uni");
   const techGroup = document.getElementById("owner-input-tech");
   const rolesGroup = document.getElementById("owner-input-roles");
+  const editBtn = document.getElementById("owner-edit-btn");
+  const editActions = document.getElementById("owner-edit-actions");
+  const cancelAllBtn = document.getElementById("owner-cancel-all-btn");
+  const saveAllBtn = document.getElementById("owner-save-all-btn");
+  const errBanner = document.getElementById("owner-edit-error");
   const deleteBtn = document.getElementById("owner-delete-btn");
-  const githubBar = document.getElementById("owner-github-bar");
   const syncGithubBtn = document.getElementById("btn-sync-github-tech");
   const syncStatusEl = document.getElementById("tech-sync-status");
 
+  const titleEl = document.getElementById("project-title");
+  const summaryEl = document.getElementById("project-summary");
+  const overviewEl = document.getElementById("project-overview");
+  const techEl = document.getElementById("project-tech");
+  const rolesEl = document.getElementById("project-roles");
+
+  const titleInput = document.getElementById("owner-input-title");
+  const descInput = document.getElementById("owner-input-desc");
+  const githubInput = document.getElementById("owner-input-github");
+  const overviewInput = document.getElementById("owner-input-overview");
+
+  const editorIds = [
+    "owner-editor-title",
+    "owner-editor-desc",
+    "owner-editor-uni",
+    "owner-editor-overview",
+    "owner-editor-tech",
+    ...(isProject ? ["owner-editor-github"] : ["owner-editor-roles"])
+  ];
+
+  if (editBtn) {
+    editBtn.textContent = isProject ? "Edit Project" : "Edit Event";
+    editBtn.classList.remove("hidden");
+  }
   deleteBtn?.classList.remove("hidden");
   if (isProject) {
-    githubBar?.classList.remove("hidden");
     syncGithubBtn?.classList.toggle("hidden", !item.github);
   }
-
-  document.querySelectorAll("[data-owner-edit]").forEach(btn => {
-    const field = btn.getAttribute("data-owner-edit");
-    if (field === "github" && !isProject) return;
-    if (field === "roles" && isProject) return;
-    btn.classList.remove("hidden");
-  });
 
   if (window.UniForgeCatalog) {
     window.UniForgeCatalog.loadOptions().then(opts => {
@@ -523,106 +566,90 @@ function setupOwnerInlineEditing(item, helpers) {
     });
   };
 
-  function openOwnerEditor(field) {
-    const editor = document.getElementById(`owner-editor-${field}`);
-    const errEl = document.getElementById(`owner-err-${field}`);
-    if (!editor) return;
-    if (errEl) errEl.textContent = "";
-
-    if (field === "title") {
-      document.getElementById("owner-input-title").value = item.title || "";
-    } else if (field === "desc") {
-      document.getElementById("owner-input-desc").value = item.desc || "";
-    } else if (field === "uni") {
-      if (uniSelect) uniSelect.value = item.uni || "";
-    } else if (field === "github") {
-      document.getElementById("owner-input-github").value = item.github || "";
-    } else if (field === "overview") {
-      document.getElementById("owner-input-overview").value = item.overview || item.desc || "";
-    } else if (field === "tech") {
-      setChecked(techGroup, item.tech || []);
-    } else if (field === "roles") {
-      setChecked(rolesGroup, item.roles || []);
-    }
-
-    editor.classList.remove("hidden");
-    editor.querySelector("input, select, textarea")?.focus();
+  function setError(msg) {
+    if (!errBanner) return;
+    errBanner.textContent = msg || "";
+    errBanner.classList.toggle("hidden", !msg);
   }
 
-  function closeOwnerEditor(field) {
-    const editor = document.getElementById(`owner-editor-${field}`);
-    const errEl = document.getElementById(`owner-err-${field}`);
-    if (errEl) errEl.textContent = "";
-    editor?.classList.add("hidden");
+  function enterOwnerEditMode() {
+    setError("");
+    if (titleInput) titleInput.value = item.title || "";
+    if (descInput) descInput.value = item.desc || "";
+    if (uniSelect) uniSelect.value = item.uni || "";
+    if (githubInput) githubInput.value = item.github || "";
+    if (overviewInput) overviewInput.value = item.overview || item.desc || "";
+    setChecked(techGroup, item.tech || []);
+    if (!isProject) setChecked(rolesGroup, item.roles || []);
+
+    editBtn?.classList.add("hidden");
+    [titleEl, summaryEl, overviewEl, techEl, rolesEl].forEach(el => el?.classList.add("hidden"));
+    editorIds.forEach(id => document.getElementById(id)?.classList.remove("hidden"));
+    editActions?.classList.remove("hidden");
+    titleInput?.focus();
   }
 
-  async function saveOwnerField(field) {
-    const errEl = document.getElementById(`owner-err-${field}`);
-    const saveBtn = document.querySelector(`[data-owner-save="${field}"]`);
-    if (errEl) errEl.textContent = "";
+  function exitOwnerEditMode() {
+    setError("");
+    editorIds.forEach(id => document.getElementById(id)?.classList.add("hidden"));
+    editActions?.classList.add("hidden");
+    [titleEl, summaryEl, overviewEl, techEl, rolesEl, editBtn].forEach(el => el?.classList.remove("hidden"));
+  }
 
-    const body = {};
-    if (field === "title") {
-      const val = document.getElementById("owner-input-title").value.trim();
-      if (val.length < 2) {
-        if (errEl) errEl.textContent = "Title must be at least 2 characters.";
-        return;
-      }
-      body.title = val;
-    } else if (field === "desc") {
-      const val = document.getElementById("owner-input-desc").value.trim();
-      if (val.length < 5) {
-        if (errEl) errEl.textContent = "Summary must be at least 5 characters.";
-        return;
-      }
-      body.desc = val;
-    } else if (field === "uni") {
-      const val = uniSelect?.value;
-      if (!val) {
-        if (errEl) errEl.textContent = "Choose a university.";
-        return;
-      }
-      body.uni = val;
-    } else if (field === "github") {
-      body.github = document.getElementById("owner-input-github").value.trim();
-    } else if (field === "overview") {
-      body.overview = document.getElementById("owner-input-overview").value.trim();
-    } else if (field === "tech") {
-      const picked = getChecked(techGroup);
-      if (picked.length === 0) {
-        if (errEl) errEl.textContent = "Select at least one technology.";
-        return;
-      }
-      body.tech = picked;
-    } else if (field === "roles") {
-      const picked = getChecked(rolesGroup);
-      if (picked.length === 0) {
-        if (errEl) errEl.textContent = "Select at least one role.";
-        return;
-      }
-      body.roles = picked;
+  async function saveAllOwnerFields() {
+    setError("");
+    const title = titleInput?.value.trim() || "";
+    const desc = descInput?.value.trim() || "";
+    const uni = uniSelect?.value || "";
+    const overview = overviewInput?.value.trim() || "";
+    const tech = getChecked(techGroup);
+
+    if (title.length < 2) {
+      setError("Title must be at least 2 characters.");
+      return;
+    }
+    if (desc.length < 5) {
+      setError("Short summary must be at least 5 characters.");
+      return;
+    }
+    if (!uni) {
+      setError("Please select a university.");
+      return;
+    }
+    if (tech.length === 0) {
+      setError("Select at least one technology.");
+      return;
     }
 
-    if (saveBtn) saveBtn.disabled = true;
+    const body = { title, desc, uni, overview: overview || desc, tech };
+    if (isProject) {
+      body.github = githubInput?.value.trim() || "";
+    } else {
+      const roles = getChecked(rolesGroup);
+      if (roles.length === 0) {
+        setError("Select at least one role needed.");
+        return;
+      }
+      body.roles = roles;
+    }
+
+    if (saveAllBtn) saveAllBtn.disabled = true;
     try {
       const saved = await listingRequest(`/${item.id}`, { method: "PUT", body });
       Object.assign(item, saved);
 
       document.title = `${saved.title} — UniForge`;
-      document.getElementById("project-title").textContent = saved.title;
+      if (titleEl) titleEl.textContent = saved.title;
       renderTitleHistory(document.getElementById("project-title-history"), saved.previous_titles);
-      document.getElementById("project-summary").textContent = saved.desc;
+      if (summaryEl) summaryEl.textContent = saved.desc;
       document.getElementById("project-uni").textContent = saved.uni;
-      document.getElementById("project-overview").textContent = saved.overview || saved.desc;
+      if (overviewEl) overviewEl.textContent = saved.overview || saved.desc;
       renderTechTags(saved.tech);
 
-      if (!isProject) {
-        const rolesEl = document.getElementById("project-roles");
-        if (rolesEl) {
-          rolesEl.innerHTML = (saved.roles || [])
-            .map(r => `<span class="hf-tag hf-tag-role">${escapeHTML(r)}</span>`)
-            .join("");
-        }
+      if (!isProject && rolesEl) {
+        rolesEl.innerHTML = (saved.roles || [])
+          .map(r => `<span class="hf-tag hf-tag-role">${escapeHTML(r)}</span>`)
+          .join("");
       }
 
       const existingExtra = document.getElementById("project-extra-info");
@@ -648,33 +675,17 @@ function setupOwnerInlineEditing(item, helpers) {
         setChecked(techGroup, saved.tech || []);
       }
 
-      closeOwnerEditor(field);
+      exitOwnerEditMode();
     } catch (error) {
-      if (errEl) errEl.textContent = error.message || "Could not update listing.";
+      setError(error.message || "Could not update listing.");
     } finally {
-      if (saveBtn) saveBtn.disabled = false;
+      if (saveAllBtn) saveAllBtn.disabled = false;
     }
   }
 
-  document.querySelectorAll("[data-owner-edit]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const field = btn.getAttribute("data-owner-edit");
-      const editor = document.getElementById(`owner-editor-${field}`);
-      if (editor?.classList.contains("hidden")) {
-        openOwnerEditor(field);
-      } else {
-        closeOwnerEditor(field);
-      }
-    });
-  });
-
-  document.querySelectorAll("[data-owner-cancel]").forEach(btn => {
-    btn.addEventListener("click", () => closeOwnerEditor(btn.getAttribute("data-owner-cancel")));
-  });
-
-  document.querySelectorAll("[data-owner-save]").forEach(btn => {
-    btn.addEventListener("click", () => saveOwnerField(btn.getAttribute("data-owner-save")));
-  });
+  editBtn?.addEventListener("click", enterOwnerEditMode);
+  cancelAllBtn?.addEventListener("click", exitOwnerEditMode);
+  saveAllBtn?.addEventListener("click", saveAllOwnerFields);
 
   syncGithubBtn?.addEventListener("click", async () => {
     if (!item.github || syncGithubBtn.disabled) return;

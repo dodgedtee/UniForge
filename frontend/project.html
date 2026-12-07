@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Project Details — UniForge</title>
-  <link rel="stylesheet" href="style.css?v=20261207b">
-  <link rel="stylesheet" href="explore.css?v=20261207b">
-  <link rel="stylesheet" href="project.css?v=20261207b">
+  <link rel="stylesheet" href="style.css?v=20261207c">
+  <link rel="stylesheet" href="explore.css?v=20261207c">
+  <link rel="stylesheet" href="project.css?v=20261207c">
 </head>
 <body class="explore-body">
   <!-- Navigation Bar -->
@@ -24,6 +24,7 @@
       <div class="nav-links">
         <a href="start.html" class="nav-link">Home</a>
         <a href="explore.html" class="nav-link">Explore</a>
+        <a href="people.html" class="nav-link">People</a>
         <a href="explore.html?type=project" class="nav-link">Projects</a>
         <a href="explore.html?type=hackathon" class="nav-link">Hackathons</a>
       </div>
@@ -55,6 +56,7 @@
     <div class="mobile-menu" id="mobile-menu">
       <a href="start.html" class="mobile-link">Home</a>
       <a href="explore.html" class="mobile-link">Explore</a>
+      <a href="people.html" class="mobile-link">People</a>
       <a href="explore.html?type=project" class="mobile-link">Projects</a>
       <a href="explore.html?type=hackathon" class="mobile-link">Hackathons</a>
     </div>
@@ -93,37 +95,31 @@
                 <span>&#9829;</span>
                 <span id="project-likes-count">0</span>
               </button>
+              <button type="button" class="btn btn-primary btn-sm hidden" id="owner-edit-btn">
+                Edit Listing
+              </button>
+              <div class="owner-edit-actions hidden" id="owner-edit-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="owner-cancel-all-btn">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" id="owner-save-all-btn">Save Changes</button>
+              </div>
               <button type="button" class="btn btn-secondary btn-sm owner-delete-btn hidden" id="owner-delete-btn">
                 Delete Listing
               </button>
             </div>
           </div>
+          <p class="inline-error-msg owner-edit-error hidden" id="owner-edit-error" role="alert"></p>
 
-          <div class="project-field-line">
-            <h1 class="project-main-title" id="project-title">Loading...</h1>
-            <button type="button" class="inline-edit-trigger hidden" data-owner-edit="title" aria-label="Edit title">Edit</button>
-          </div>
+          <h1 class="project-main-title" id="project-title">Loading...</h1>
           <div class="inline-editor hidden" id="owner-editor-title">
+            <label class="inline-label" for="owner-input-title">Title</label>
             <input type="text" id="owner-input-title" minlength="2" maxlength="150" placeholder="Listing title">
-            <span class="inline-error-msg" id="owner-err-title"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="title">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="title">Save</button>
-            </div>
           </div>
           <div id="project-title-history" class="title-history-box hidden"></div>
 
-          <div class="project-field-line">
-            <p class="project-lead-summary" id="project-summary"></p>
-            <button type="button" class="inline-edit-trigger hidden" data-owner-edit="desc" aria-label="Edit summary">Edit</button>
-          </div>
+          <p class="project-lead-summary" id="project-summary"></p>
           <div class="inline-editor hidden" id="owner-editor-desc">
+            <label class="inline-label" for="owner-input-desc">Short Summary</label>
             <textarea id="owner-input-desc" rows="3" minlength="5" maxlength="2000" placeholder="Short summary"></textarea>
-            <span class="inline-error-msg" id="owner-err-desc"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="desc">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="desc">Save</button>
-            </div>
           </div>
 
           <div class="project-meta-strip">
@@ -133,7 +129,6 @@
                 <circle cx="12" cy="10" r="3"></circle>
               </svg>
               <span>University: <strong id="project-uni">-</strong></span>
-              <button type="button" class="inline-edit-trigger hidden" data-owner-edit="uni" aria-label="Edit university">Edit</button>
             </div>
             <div class="meta-chip">
               <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -160,23 +155,12 @@
             </div>
           </div>
           <div class="inline-editor hidden" id="owner-editor-uni">
+            <label class="inline-label" for="owner-input-uni">University / Host</label>
             <select id="owner-input-uni"></select>
-            <span class="inline-error-msg" id="owner-err-uni"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="uni">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="uni">Save</button>
-            </div>
-          </div>
-          <div class="project-field-line hidden" id="owner-github-bar">
-            <button type="button" class="inline-edit-trigger" data-owner-edit="github">Edit GitHub URL</button>
           </div>
           <div class="inline-editor hidden" id="owner-editor-github">
+            <label class="inline-label" for="owner-input-github">GitHub Repository URL</label>
             <input type="url" id="owner-input-github" placeholder="https://github.com/username/repository">
-            <span class="inline-error-msg" id="owner-err-github"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="github">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="github">Save</button>
-            </div>
           </div>
         </header>
 
@@ -184,16 +168,10 @@
         <section class="project-info-card">
           <div class="project-card-header">
             <h2 class="info-section-title" id="about-heading">About This Project</h2>
-            <button type="button" class="inline-edit-trigger hidden" data-owner-edit="overview" aria-label="Edit overview">Edit</button>
           </div>
           <p class="info-paragraph" id="project-overview"></p>
           <div class="inline-editor hidden" id="owner-editor-overview">
             <textarea id="owner-input-overview" rows="5" maxlength="4000" placeholder="Detailed overview"></textarea>
-            <span class="inline-error-msg" id="owner-err-overview"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="overview">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="overview">Save</button>
-            </div>
           </div>
         </section>
 
@@ -202,18 +180,12 @@
             <h2 class="info-section-title">Tech Stack</h2>
             <div class="project-card-actions">
               <button type="button" class="inline-edit-trigger hidden" id="btn-sync-github-tech" aria-label="Sync tech stack from GitHub">Sync from GitHub</button>
-              <button type="button" class="inline-edit-trigger hidden" data-owner-edit="tech" aria-label="Edit tech stack">Edit</button>
             </div>
           </div>
           <p class="form-hint hidden" id="tech-sync-status" role="status"></p>
           <div class="detail-tags-list" id="project-tech"></div>
           <div class="inline-editor hidden" id="owner-editor-tech">
             <div class="choice-chips" id="owner-input-tech" role="group" aria-label="Tech Stack"></div>
-            <span class="inline-error-msg" id="owner-err-tech"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="tech">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="tech">Save</button>
-            </div>
           </div>
         </section>
 
@@ -281,16 +253,10 @@
         <section class="project-info-card hidden" id="project-roles-section">
           <div class="project-card-header">
             <h2 class="info-section-title">Open Roles Needed</h2>
-            <button type="button" class="inline-edit-trigger hidden" data-owner-edit="roles" aria-label="Edit roles needed">Edit</button>
           </div>
           <div class="detail-tags-list" id="project-roles"></div>
           <div class="inline-editor hidden" id="owner-editor-roles">
             <div class="choice-chips" id="owner-input-roles" role="group" aria-label="Roles Needed"></div>
-            <span class="inline-error-msg" id="owner-err-roles"></span>
-            <div class="inline-editor-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-owner-cancel="roles">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" data-owner-save="roles">Save</button>
-            </div>
           </div>
         </section>
 
@@ -376,14 +342,14 @@
   </footer>
 
   <!-- JavaScript -->
-  <script src="auth-client.js?v=20261207b"></script>
-  <script src="catalog-ui.js?v=20261207b"></script>
-  <script src="theme.js?v=20261207b"></script>
-  <script src="data.js?v=20261207b"></script>
-  <script src="project-chat.js?v=20261207b"></script>
-  <script src="project.js?v=20261207b"></script>
+  <script src="auth-client.js?v=20261207c"></script>
+  <script src="catalog-ui.js?v=20261207c"></script>
+  <script src="theme.js?v=20261207c"></script>
+  <script src="data.js?v=20261207c"></script>
+  <script src="project-chat.js?v=20261207c"></script>
+  <script src="project.js?v=20261207c"></script>
 
-  <script src="avatar-sync.js?v=20261207b"></script>
+  <script src="avatar-sync.js?v=20261207c"></script>
 </body>
 </html>
 

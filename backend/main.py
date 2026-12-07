@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.catalog_sync import seed_and_migrate_schema
 from backend.config import FRONTEND_DIR, UPLOADS_DIR
 from backend.database import engine
-from backend.routers import auth, listings
+from backend.routers import auth, listings, users
 
 
 @asynccontextmanager
@@ -57,6 +57,7 @@ async def add_frontend_cache_control(request: Request, call_next):
 
 app.include_router(auth.router)
 app.include_router(listings.router)
+app.include_router(users.router)
 
 
 @app.get("/api/health", tags=["Health"])

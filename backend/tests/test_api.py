@@ -970,5 +970,90 @@ def test_encrypted_chat_avatars_and_media_attachments(client: TestClient, tmp_pa
     assert dl_outsider.status_code == 403
 
 
+def test_people_search_and_public_profile_endpoint(client: TestClient):
+    u1 = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Damir Dauletbayev",
+            "email": "damir@sdu.edu.kz",
+            "password": "StrongPass123",
+            "university": "SDU",
+            "role": "Backend",
+            "skills": ["Python", "FastAPI", "Docker"],
+        },
+    ).json()
+    u2 = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Amina Serikova",
+            "email": "amina@kbtu.kz",
+            "password": "StrongPass123",
+            "university": "KBTU",
+            "role": "Frontend",
+            "skills": ["React", "TypeScript"],
+        },
+    ).json()
+
+    h1 = {"Authorization": f"Bearer {u1['access_token']}"}
+    h2 = {"Authorization": f"Bearer {u2['access_token']}"}
+
+    # u1 owns a project and joins u2's hackathon
+    client.post(
+        "/api/listings",
+        headers=h1,
+        json={
+            "type": "project",
+            "title": "UniForge Backend",
+            "desc": "FastAPI platform backend.",
+            "uni": "SDU",
+            "tech": ["Python", "FastAPI"],
+        },
+    )
+    hack = client.post(
+        "/api/listings",
+        headers=h2,
+        json={
+            "type": "hackathon",
+            "title": "KBTU Hack",
+            "desc": "Build cool AI apps.",
+            "uni": "KBTU",
+            "roles": ["Backend"],
+            "tech": ["React", "FastAPI"],
+        },
+    ).json()
+    req_id = client.post(
+        f"/api/listings/{hack['id']}/contribute",
+        headers=h1,
+        json={"role": "Backend", "note": "Count me in!"},
+    ).json()["id"]
+    client.patch(
+        f"/api/listings/{hack['id']}/applications/{req_id}",
+        headers=h2,
+        json={"status": "accepted"},
+    )
+
+    # Search people with q, uni, role, skill — and verify email is never leaked
+    by_q = client.get("/api/users?q=Damir")
+    assert by_q.status_code == 200
+    assert len(by_q.json()) == 1
+    assert by_q.json()[0]["full_name"] == "Damir Dauletbayev"
+    assert "email" not in by_q.json()[0]
+
+    by_role = client.get("/api/users?role=Frontend&uni=KBTU&skill=React")
+    assert by_role.status_code == 200
+    assert [u["full_name"] for u in by_role.json()] == ["Amina Serikova"]
+
+    # Public profile detail includes owned and joined listings without email
+    detail = client.get(f"/api/users/{u1['user']['id']}")
+    assert detail.status_code == 200
+    data = detail.json()
+    assert "email" not in data
+    assert [p["title"] for p in data["owned_listings"]] == ["UniForge Backend"]
+    assert [p["title"] for p in data["joined_listings"]] == ["KBTU Hack"]
+
+    assert client.get("/api/users/999999").status_code == 404
+
+
+
 
 

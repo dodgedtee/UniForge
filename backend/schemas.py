@@ -438,3 +438,49 @@ class MessageResponse(BaseModel):
     encrypted: bool = True
     attachments: list[MessageAttachmentResponse] = Field(default_factory=list)
     created_at: datetime
+
+
+class UserPublicProfile(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    university: str
+    role: str
+    about: str
+    skills: list[str]
+    github: str
+    linkedin: str
+    telegram: str
+    avatar_url: str = ""
+    rating: int
+    created_at: datetime
+
+    @classmethod
+    def from_orm_user(cls, user) -> "UserPublicProfile":
+        if getattr(user, "technology_items", None):
+            skills = [t.name for t in user.technology_items]
+        else:
+            try:
+                skills = json.loads(user.skills_json or "[]")
+            except json.JSONDecodeError:
+                skills = []
+        return cls(
+            id=user.id,
+            full_name=user.full_name,
+            university=user.university,
+            role=user.role,
+            about=user.about,
+            skills=skills,
+            github=user.github,
+            linkedin=user.linkedin,
+            telegram=user.telegram,
+            avatar_url=getattr(user, "avatar_url", "") or "",
+            rating=user.rating,
+            created_at=user.created_at,
+        )
+
+
+class UserPublicDetail(UserPublicProfile):
+    owned_listings: list[ListingResponse] = Field(default_factory=list)
+    joined_listings: list[ListingResponse] = Field(default_factory=list)

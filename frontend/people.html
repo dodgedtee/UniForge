@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Find Students &amp; Teammates — UniForge</title>
+  <link rel="stylesheet" href="style.css?v=20261207c">
+  <link rel="stylesheet" href="explore.css?v=20261207c">
+  <link rel="stylesheet" href="people.css?v=20261207c">
+</head>
+<body class="explore-body">
+  <!-- Navigation Bar -->
+  <nav class="navbar">
+    <div class="nav-container">
+      <a href="start.html" class="nav-brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+        </div>
+        <span class="brand-title">UniForge</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="start.html" class="nav-link">Home</a>
+        <a href="explore.html" class="nav-link">Explore</a>
+        <a href="people.html" class="nav-link nav-link-active">People</a>
+        <a href="explore.html?type=project" class="nav-link">Projects</a>
+        <a href="explore.html?type=hackathon" class="nav-link">Hackathons</a>
+      </div>
+
+      <div class="nav-actions">
+        <a href="profile/profile.html" class="user-profile hidden" id="user-profile" title="Profile" aria-label="User Profile">
+          <img src="avatar.png" alt="Profile Picture" class="profile-pic" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'%2394a3b8\'><path d=\'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z\'/></svg>';">
+        </a>
+
+        <button class="mobile-menu-btn" id="mobile-menu-toggle" aria-label="Toggle navigation menu">
+          <svg class="hamburger-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <svg class="close-icon hidden" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-menu" id="mobile-menu">
+      <a href="start.html" class="mobile-link">Home</a>
+      <a href="explore.html" class="mobile-link">Explore</a>
+      <a href="people.html" class="mobile-link">People</a>
+      <a href="explore.html?type=project" class="mobile-link">Projects</a>
+      <a href="explore.html?type=hackathon" class="mobile-link">Hackathons</a>
+    </div>
+  </nav>
+
+  <!-- Explore People Workspace -->
+  <div class="explore-shell">
+    <div class="explore-container">
+
+      <!-- Left Filter Sidebar -->
+      <aside class="filter-sidebar" id="filter-sidebar" aria-label="Student filters">
+        <div class="sidebar-header">
+          <h2 class="sidebar-title">Filters</h2>
+          <div class="sidebar-header-actions">
+            <button class="btn-reset-filters hidden" id="btn-reset-filters" type="button">Reset all</button>
+            <button class="btn-close-sidebar" id="btn-close-sidebar" type="button" aria-label="Close filters">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <h3 class="filter-group-title">Primary Role</h3>
+          <div class="filter-chips" id="people-filter-roles"></div>
+        </div>
+
+        <div class="filter-group">
+          <h3 class="filter-group-title">Technical Skills</h3>
+          <div class="filter-chips" id="people-filter-skills"></div>
+        </div>
+
+        <div class="filter-group filter-group-last">
+          <h3 class="filter-group-title">University</h3>
+          <div class="filter-chips" id="people-filter-uni"></div>
+        </div>
+      </aside>
+
+      <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+      <main class="explore-main">
+        <div class="explore-toolbar">
+          <div class="toolbar-top">
+            <div class="toolbar-heading">
+              <h1 class="explore-title">Students &amp; Teammates</h1>
+            </div>
+
+            <div class="toolbar-controls">
+              <button class="btn-mobile-filter" id="btn-mobile-filter" type="button">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+                </svg>
+                <span>Filters</span>
+              </button>
+
+              <div class="search-box">
+                <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="text" id="people-search-input" class="search-input" placeholder="Search by name, role, bio, or tech stack..." autocomplete="off">
+                <button class="search-clear hidden" id="people-search-clear" type="button" aria-label="Clear search">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="active-filters-bar hidden" id="active-filters-bar"></div>
+        </div>
+
+        <p id="people-load-error" role="status"></p>
+        <div class="objects-grid" id="people-grid"></div>
+
+        <div class="empty-state hidden" id="people-empty-state">
+          <h3 class="empty-title">No matching students found</h3>
+          <p class="empty-desc">Try adjusting your search query, role, skill, or university filters.</p>
+          <button class="btn btn-secondary" id="btn-empty-reset" type="button">Clear All Filters</button>
+        </div>
+      </main>
+
+    </div>
+  </div>
+
+  <!-- JavaScript -->
+  <script src="auth-client.js?v=20261207c"></script>
+  <script src="catalog-ui.js?v=20261207c"></script>
+  <script src="theme.js?v=20261207c"></script>
+  <script src="data.js?v=20261207c"></script>
+  <script src="people.js?v=20261207c"></script>
+  <script src="avatar-sync.js?v=20261207c"></script>
+</body>
+</html>

@@ -1,14 +1,35 @@
 
-function setupProfile(auth, user) {
+function setupProfile(auth, user, readOnly = false) {
     const nameEl = document.getElementById("profile-name");
     const universityEl = document.getElementById("profile-university");
     const roleEl = document.getElementById("profile-role");
     const aboutEl = document.getElementById("profile-about");
     const skillsEl = document.getElementById("profile-skills");
+    const socialLinksDisplay = document.getElementById("social-links-display");
 
+    const editBtn = document.getElementById("btn-edit-profile-all");
+    const editActions = document.getElementById("profile-edit-actions");
+    const saveAllBtn = document.getElementById("btn-save-profile-all");
+    const cancelAllBtn = document.getElementById("btn-cancel-profile-all");
+    const errBanner = document.getElementById("profile-edit-error");
+
+    const fullNameInput = document.getElementById("inline-input-full_name");
     const uniSelect = document.getElementById("inline-input-university");
     const roleSelect = document.getElementById("inline-input-role");
+    const aboutInput = document.getElementById("inline-input-about");
     const skillsGroup = document.getElementById("inline-input-skills");
+    const githubInput = document.getElementById("inline-input-github");
+    const linkedinInput = document.getElementById("inline-input-linkedin");
+    const telegramInput = document.getElementById("inline-input-telegram");
+
+    const editorIds = [
+        "inline-editor-full_name",
+        "inline-editor-university",
+        "inline-editor-role",
+        "inline-editor-about",
+        "inline-editor-skills",
+        "inline-editor-socials"
+    ];
 
     const githubLink = document.getElementById("social-github");
     const linkedinLink = document.getElementById("social-linkedin");
@@ -17,7 +38,7 @@ function setupProfile(auth, user) {
 
     let currentProfile = { ...user, name: user.full_name };
 
-    if (window.UniForgeCatalog) {
+    if (!readOnly && window.UniForgeCatalog) {
         window.UniForgeCatalog.loadOptions().then(opts => {
             window.UniForgeCatalog.populateSelect(uniSelect, opts.universities, {
                 placeholder: "Select university",
@@ -66,29 +87,23 @@ function setupProfile(auth, user) {
 
     function renderSocialLinks(profile) {
         const links = [
-            [githubLink, profile.github, "github", "GitHub"],
-            [linkedinLink, profile.linkedin, "linkedin", "LinkedIn"],
-            [telegramLink, profile.telegram, "telegram", "Telegram"]
+            [githubLink, profile.github, "github"],
+            [linkedinLink, profile.linkedin, "linkedin"],
+            [telegramLink, profile.telegram, "telegram"]
         ];
 
         let visibleCount = 0;
 
-        links.forEach(([element, value, platform, label]) => {
+        links.forEach(([element, value, platform]) => {
             const url = validSocialUrl(value || "", platform);
-            const placeholderEl = document.getElementById(`social-${platform}-placeholder`);
 
             if (url) {
                 element.href = url;
                 element.classList.remove("hidden");
-                if (placeholderEl) placeholderEl.classList.add("hidden");
                 visibleCount++;
             } else {
                 element.removeAttribute("href");
                 element.classList.add("hidden");
-                if (placeholderEl) {
-                    placeholderEl.textContent = `${label}: Not added`;
-                    placeholderEl.classList.remove("hidden");
-                }
             }
         });
 
@@ -138,126 +153,114 @@ function setupProfile(auth, user) {
         selectEl.value = partial ? partial.value : (options[0]?.value || "");
     }
 
-    function openInlineEditor(field) {
-        const editor = document.getElementById(`inline-editor-${field}`);
-        const errEl = document.getElementById(`inline-err-${field}`);
-        if (!editor) return;
-        if (errEl) errEl.textContent = "";
+    function setError(msg) {
+        if (!errBanner) return;
+        errBanner.textContent = msg || "";
+        errBanner.classList.toggle("hidden", !msg);
+    }
 
-        if (field === "full_name") {
-            document.getElementById("inline-input-full_name").value = currentProfile.full_name || currentProfile.name || "";
-        } else if (field === "university") {
-            setSelectValue(uniSelect, currentProfile.university || "");
-        } else if (field === "role") {
-            setSelectValue(roleSelect, currentProfile.role || "");
-        } else if (field === "about") {
-            document.getElementById("inline-input-about").value = currentProfile.about || "";
-        } else if (field === "skills") {
-            setCheckedChips(skillsGroup, currentProfile.skills || []);
-        } else if (field === "github" || field === "linkedin" || field === "telegram") {
-            document.getElementById(`inline-input-${field}`).value = currentProfile[field] || "";
+    function enterEditMode() {
+        setError("");
+        if (fullNameInput) fullNameInput.value = currentProfile.full_name || currentProfile.name || "";
+        if (uniSelect) setSelectValue(uniSelect, currentProfile.university || "");
+        if (roleSelect) setSelectValue(roleSelect, currentProfile.role || "");
+        if (aboutInput) aboutInput.value = currentProfile.about || "";
+        if (skillsGroup) setCheckedChips(skillsGroup, currentProfile.skills || []);
+        if (githubInput) githubInput.value = currentProfile.github || "";
+        if (linkedinInput) linkedinInput.value = currentProfile.linkedin || "";
+        if (telegramInput) telegramInput.value = currentProfile.telegram || "";
+
+        [nameEl, universityEl, roleEl, aboutEl, skillsEl, socialLinksDisplay, socialEmpty, editBtn].forEach(el => {
+            el?.classList.add("hidden");
+        });
+        editorIds.forEach(id => document.getElementById(id)?.classList.remove("hidden"));
+        editActions?.classList.remove("hidden");
+        fullNameInput?.focus();
+    }
+
+    function exitEditMode() {
+        setError("");
+        editorIds.forEach(id => document.getElementById(id)?.classList.add("hidden"));
+        editActions?.classList.add("hidden");
+        [nameEl, universityEl, roleEl, aboutEl, skillsEl, socialLinksDisplay, editBtn].forEach(el => {
+            el?.classList.remove("hidden");
+        });
+        renderSocialLinks(currentProfile);
+    }
+
+    async function saveAllProfileFields() {
+        setError("");
+        const fullName = fullNameInput?.value.trim() || "";
+        const university = uniSelect?.value || "";
+        const role = roleSelect?.value || "";
+        const about = aboutInput?.value.trim() || "";
+        const skills = skillsGroup ? getCheckedChips(skillsGroup) : [];
+
+        if (fullName.length < 2) {
+            setError("Full name must be at least 2 characters.");
+            return;
+        }
+        if (!university) {
+            setError("Please choose your university.");
+            return;
+        }
+        if (!role) {
+            setError("Please choose a primary role.");
+            return;
         }
 
-        editor.classList.remove("hidden");
-        editor.querySelector("input, select, textarea")?.focus();
-    }
-
-    function closeInlineEditor(field) {
-        const editor = document.getElementById(`inline-editor-${field}`);
-        const errEl = document.getElementById(`inline-err-${field}`);
-        if (errEl) errEl.textContent = "";
-        editor?.classList.add("hidden");
-    }
-
-    async function saveInlineField(field) {
-        const errEl = document.getElementById(`inline-err-${field}`);
-        const saveBtn = document.querySelector(`[data-inline-save="${field}"]`);
-        if (errEl) errEl.textContent = "";
+        const socials = {};
+        for (const [platform, inputEl, label] of [
+            ["github", githubInput, "GitHub"],
+            ["linkedin", linkedinInput, "LinkedIn"],
+            ["telegram", telegramInput, "Telegram"]
+        ]) {
+            const raw = inputEl?.value.trim() || "";
+            const validated = validSocialUrl(raw, platform);
+            if (validated === null) {
+                setError(`Please enter a valid HTTPS ${label} URL.`);
+                return;
+            }
+            socials[platform] = validated;
+        }
 
         const nextPayload = {
-            full_name: currentProfile.full_name || currentProfile.name,
-            university: currentProfile.university,
-            role: currentProfile.role,
-            about: currentProfile.about || "",
-            skills: [...(currentProfile.skills || [])],
-            github: currentProfile.github || "",
-            linkedin: currentProfile.linkedin || "",
-            telegram: currentProfile.telegram || ""
+            full_name: fullName,
+            university,
+            role,
+            about,
+            skills,
+            ...socials
         };
 
-        if (field === "full_name") {
-            const val = document.getElementById("inline-input-full_name").value.trim();
-            if (val.length < 2) {
-                if (errEl) errEl.textContent = "Full name must be at least 2 characters.";
-                return;
-            }
-            nextPayload.full_name = val;
-        } else if (field === "university") {
-            const val = uniSelect.value;
-            if (!val) {
-                if (errEl) errEl.textContent = "Please choose your university.";
-                return;
-            }
-            nextPayload.university = val;
-        } else if (field === "role") {
-            const val = roleSelect.value;
-            if (!val) {
-                if (errEl) errEl.textContent = "Please choose a role.";
-                return;
-            }
-            nextPayload.role = val;
-        } else if (field === "about") {
-            nextPayload.about = document.getElementById("inline-input-about").value.trim();
-        } else if (field === "skills") {
-            nextPayload.skills = getCheckedChips(skillsGroup);
-        } else if (field === "github" || field === "linkedin" || field === "telegram") {
-            const raw = document.getElementById(`inline-input-${field}`).value.trim();
-            const validated = validSocialUrl(raw, field);
-            if (validated === null) {
-                if (errEl) errEl.textContent = `Please enter a valid HTTPS ${field} URL.`;
-                return;
-            }
-            nextPayload[field] = validated;
-        }
-
-        if (saveBtn) saveBtn.disabled = true;
+        if (saveAllBtn) saveAllBtn.disabled = true;
         try {
             const saved = await auth.updateProfile(nextPayload);
             currentProfile = { ...saved, name: saved.full_name };
             renderProfile(currentProfile);
-            closeInlineEditor(field);
+            exitEditMode();
         } catch (error) {
             if (error.status === 401) {
                 window.location.replace("../auth.html?next=profile/profile.html");
                 return;
             }
-            if (errEl) errEl.textContent = error.message || "Could not save field.";
+            setError(error.message || "Could not save profile changes.");
         } finally {
-            if (saveBtn) saveBtn.disabled = false;
+            if (saveAllBtn) saveAllBtn.disabled = false;
         }
     }
 
     renderProfile(currentProfile);
 
-    document.querySelectorAll("[data-inline-field]").forEach(btn => {
-        btn.addEventListener("click", () => {
-            const field = btn.getAttribute("data-inline-field");
-            const editor = document.getElementById(`inline-editor-${field}`);
-            if (editor?.classList.contains("hidden")) {
-                openInlineEditor(field);
-            } else {
-                closeInlineEditor(field);
-            }
-        });
-    });
+    if (readOnly) {
+        editBtn?.classList.add("hidden");
+        editActions?.classList.add("hidden");
+        return;
+    }
 
-    document.querySelectorAll("[data-inline-cancel]").forEach(btn => {
-        btn.addEventListener("click", () => closeInlineEditor(btn.getAttribute("data-inline-cancel")));
-    });
-
-    document.querySelectorAll("[data-inline-save]").forEach(btn => {
-        btn.addEventListener("click", () => saveInlineField(btn.getAttribute("data-inline-save")));
-    });
+    editBtn?.addEventListener("click", enterEditMode);
+    cancelAllBtn?.addEventListener("click", exitEditMode);
+    saveAllBtn?.addEventListener("click", saveAllProfileFields);
 }
 
 
@@ -267,7 +270,7 @@ function setupProfile(auth, user) {
    UniForge Profile Photo Crop Editor
    ================================================== */
 
-function setupProfilePhoto() {
+function setupProfilePhoto(publicUser = null) {
     const avatarBtn = document.getElementById("avatar-upload-btn");
     const avatarInput = document.getElementById("avatar-file-input");
     const avatarImage = document.getElementById("profile-avatar-image");
@@ -326,6 +329,16 @@ function setupProfilePhoto() {
     }
 
     loadSavedAvatar();
+    if (publicUser) {
+        const pubUrl = window.UniForgeAuth?.resolveAvatarUrl(publicUser.avatar_url);
+        avatarImage.classList.add("hidden");
+        defaultAvatar.classList.remove("hidden");
+        if (pubUrl) displayAvatar(pubUrl);
+        changeLink?.classList.add("hidden");
+        avatarBtn.disabled = true;
+        avatarBtn.style.cursor = "default";
+        return;
+    }
     if (window.UniForgeAuth?.isLoggedIn()) {
         window.UniForgeAuth.refreshMe().then(user => {
             const remoteUrl = window.UniForgeAuth.resolveAvatarUrl(user?.avatar_url);
@@ -442,6 +455,7 @@ function setupProfilePhoto() {
 
     function closeModal() {
         photoModal.classList.add("hidden");
+        document.body.classList.remove("modal-open");
         dragging = false;
         image = null;
         previousFocus?.focus();
@@ -459,6 +473,7 @@ function setupProfilePhoto() {
             resetCrop();
 
             photoModal.classList.remove("hidden");
+            document.body.classList.add("modal-open");
             closeBtn.focus();
         };
 
@@ -724,7 +739,7 @@ function setupProfilePhoto() {
    Shared Integration with Explore
    ========================================== */
 
-function setupProfileProjects() {
+function setupProfileProjects(publicProfile = null) {
     const modal = document.getElementById("project-modal");
     const closeBtn = document.getElementById("close-project-modal");
     const cancelBtn = document.getElementById("cancel-project-btn");
@@ -780,6 +795,13 @@ function setupProfileProjects() {
     const projectSnapshot = listings => JSON.stringify(listings, (key, value) => key === "createdDays" ? undefined : value);
 
     async function refreshProjects(force = true) {
+        if (publicProfile) {
+            sharedListings = (publicProfile.owned_listings || []).map(item => ({ ...item, remote: true }));
+            joinedListings = (publicProfile.joined_listings || []).map(item => ({ ...item, remote: true }));
+            loadError.textContent = "";
+            renderProjects();
+            return;
+        }
         const loadId = ++projectsLoad;
         try {
             const [owned, joined] = await Promise.all([
@@ -834,7 +856,8 @@ function setupProfileProjects() {
     // Render shared project cards
     function renderProjects() {
         projectsRendered = true;
-        projects = [...sharedListings, ...data.getMyListings().filter(item => item.type === "project")];
+        const localMine = publicProfile ? [] : data.getMyListings().filter(item => item.type === "project");
+        projects = [...sharedListings, ...localMine];
         projectsList.replaceChildren();
         joinedList.replaceChildren();
         joinedEmpty.classList.toggle("hidden", joinedListings.length > 0);
@@ -845,7 +868,9 @@ function setupProfileProjects() {
         );
 
         [...projects, ...joinedListings].forEach(project => {
-            const access = project.my_access_role || "owner";
+            const access = publicProfile
+                ? (sharedListings.includes(project) ? "owner" : "member")
+                : (project.my_access_role || "owner");
             const owned = access === "owner";
             const card = createElement(
                 "article",
@@ -899,7 +924,7 @@ function setupProfileProjects() {
 
             card.append(top, description, techList);
 
-            if (project.remote && (owned || access === "admin")) {
+            if (!publicProfile && project.remote && (owned || access === "admin")) {
                 card.append(createApplications(project));
             }
 
@@ -1007,11 +1032,13 @@ function setupProfileProjects() {
         previousFocus = document.activeElement;
 
         modal.classList.remove("hidden");
+        document.body.classList.add("modal-open");
         nameInput.focus();
     }
 
     function closeModal() {
         modal.classList.add("hidden");
+        document.body.classList.remove("modal-open");
         editingProject = null;
         previousFocus?.focus();
     }
@@ -1184,7 +1211,7 @@ function setupMyApplications() {
     const data = window.UniForgeData;
     const list = document.getElementById("my-applications-list");
     const feedback = document.getElementById("my-applications-feedback");
-    const statusLabels = { pending: "Pending", accepted: "Accepted", rejected: "Declined" };
+    const statusLabels = { pending: "Application Sent", accepted: "Accepted", rejected: "Declined" };
     const membershipLabels = { removed: "Removed from project", left: "Left project" };
     let loading = false;
 
@@ -1224,13 +1251,47 @@ function setupMyApplications() {
 
 document.addEventListener("DOMContentLoaded", async () => {
     const auth = window.UniForgeAuth;
+    const params = new URLSearchParams(window.location.search);
+    const requestedId = params.get("id");
+    const loggedInUser = auth?.isLoggedIn() ? auth.getUser() : null;
+
+    if (requestedId && (!loggedInUser || String(loggedInUser.id) !== String(requestedId))) {
+        try {
+            const publicProfile = await auth.apiRequest(`/api/users/${encodeURIComponent(requestedId)}`, { auth: false });
+            document.title = `${publicProfile.full_name} | UniForge`;
+            const backLink = document.getElementById("profile-back-link");
+            if (backLink) {
+                backLink.href = "../people.html";
+                const backSpan = backLink.querySelector("span:last-child");
+                if (backSpan) backSpan.textContent = "Back to People";
+            }
+            const titleEl = document.getElementById("projects-card-title");
+            if (titleEl) titleEl.textContent = `${publicProfile.full_name}'s Projects`;
+            document.getElementById("projects-card-subtitle")?.classList.add("hidden");
+            document.getElementById("my-applications-card")?.classList.add("hidden");
+            document.querySelector(".profile-footer-actions")?.classList.add("hidden");
+
+            setupProfile(auth, publicProfile, true);
+            setupProfilePhoto(publicProfile);
+            setupProfileProjects(publicProfile);
+            document.querySelector(".profile-page").classList.remove("hidden");
+        } catch (error) {
+            const page = document.querySelector(".profile-page");
+            if (page) {
+                page.classList.remove("hidden");
+                page.innerHTML = `<div class="container"><p role="alert">Could not load this profile (${error.message || "Not found"}).</p><a href="../people.html" class="btn btn-primary" style="margin-top:12px;">Browse People</a></div>`;
+            }
+        }
+        return;
+    }
+
     const signInUrl = "../auth.html?next=profile/profile.html";
     if (!auth?.isLoggedIn()) {
         window.location.replace(signInUrl);
         return;
     }
 
-    let user = auth.getUser();
+    let user = loggedInUser;
     try {
         user = await auth.refreshMe();
     } catch (error) {
@@ -1246,9 +1307,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
     }
 
-    setupProfile(auth, user);
-    setupProfilePhoto();
-    setupProfileProjects();
+    setupProfile(auth, user, false);
+    setupProfilePhoto(null);
+    setupProfileProjects(null);
     setupMyApplications();
     document.querySelector(".profile-page").classList.remove("hidden");
 });
